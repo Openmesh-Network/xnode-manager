@@ -1,0 +1,38 @@
+name: Merge main
+
+on:
+  push:
+    branches:
+      - 'v*'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-main
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  merge-main:
+    if: vars.ACTIVE_VERSION_BRANCH != '' && github.ref_name == vars.ACTIVE_VERSION_BRANCH
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Create app token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.UPDATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.UPDATE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Fast-forward main
+        run: git push origin "$GITHUB_SHA:refs/heads/main"

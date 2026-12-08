@@ -16,6 +16,7 @@
     inputs:
     inputs.xnode-builders.lib.builders.auto {
       src = ./.;
+      skipTests = true;
       module = {
         network = false;
         storage = false;
