@@ -2,23 +2,48 @@ use std::str::FromStr;
 
 use actix_web::{Responder, get};
 
-use crate::common::{
-    file::read_file,
-    response::{ResponseError, ResponseResult, json_response},
-    string::escaped_utf8_from_bytes,
+use crate::{
+    cli::{EMPTY, Target, get, get_plan},
+    common::{
+        file::read_file,
+        response::{ResponseError, ResponseResult, json_bytes, raw_response},
+    },
 };
 
 use super::models::Usage;
 
+// ---------------------------------------------------------------------------
+// CLI endpoint
+// ---------------------------------------------------------------------------
+
+pub async fn usage_cli() -> ResponseResult<Vec<u8>> {
+    get(
+        get_plan("host-hardware-memory", Target::Host, EMPTY),
+        ["host", "hardware", "memory", "usage"],
+    )
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// HTTP endpoint
+// ---------------------------------------------------------------------------
+
 #[get("/usage")]
 pub async fn usage_endpoint() -> ResponseResult<impl Responder> {
-    let path = "/proc/meminfo";
+    usage_cli().await.map(raw_response)
+}
 
-    let file_content = read_file(&path).await.map(escaped_utf8_from_bytes)?;
+// ---------------------------------------------------------------------------
+// Runner dispatch
+// ---------------------------------------------------------------------------
 
-    let usage = Usage::from_str(&file_content)?;
+pub async fn dispatch() -> ResponseResult<Vec<u8>> {
+    json_bytes(&usage().await?)
+}
 
-    Ok(json_response(usage))
+pub async fn usage() -> ResponseResult<Usage> {
+    let content = read_file("/proc/meminfo").await?;
+    String::from_utf8_lossy(&content).parse::<Usage>()
 }
 
 impl FromStr for Usage {

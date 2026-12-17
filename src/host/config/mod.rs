@@ -1,7 +1,7 @@
 use actix_web::{dev::HttpServiceFactory, web};
 
+pub mod cli;
 pub mod handlers;
-pub mod models;
 pub mod secret;
 
 pub fn service() -> impl HttpServiceFactory {

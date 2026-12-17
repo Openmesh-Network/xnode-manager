@@ -4,73 +4,127 @@ use std::{
 };
 
 use actix_web::{Responder, get, web};
-use futures::future::join_all;
 use tokio::process::Command;
 
-use crate::common::{
-    command::execute_command_simple,
-    env::systemd,
-    file::{ReadFolderOptions, read_file, read_folder},
-    response::{ResponseError, ResponseResult, json_response},
-    string::escaped_utf8_from_bytes,
+use crate::{
+    cli::{SYSTEMD_ENV, Target, get, get_plan},
+    host::hardware::cli::{IdAction, IdArgs},
+    common::{
+        command::execute_command_simple,
+        env::systemd,
+        file::{ReadFolderOptions, read_file, read_folder},
+        response::{ResponseError, ResponseResult, json_bytes, raw_response},
+        string::escaped_utf8_from_bytes,
+    },
 };
 
 use super::models::{Address, Info, Network, NetworkCtlStatus, NetworkOptions, Usage};
 
-#[get("")]
-async fn memory_endpoint(options: web::Query<NetworkOptions>) -> ResponseResult<impl Responder> {
-    let options = options.into_inner();
+// ---------------------------------------------------------------------------
+// CLI endpoints
+// ---------------------------------------------------------------------------
 
-    let path = "/sys/class/net";
-    let networks = read_folder(path, &ReadFolderOptions::default())
-        .await
-        .map(|items| {
-            items
-                .into_iter()
-                .map(|item| item.name)
-                .collect::<Vec<String>>()
-        })?;
-
-    let mut items = vec![];
-
-    for network in networks {
-        let get = async move {
-            let mut network_info = None;
-            if options.info.unwrap_or(false) {
-                network_info = info(&network).await.ok();
-            }
-
-            let mut network_usage = None;
-            if options.usage.unwrap_or(false) {
-                network_usage = usage(&network).await.ok();
-            }
-
-            Network {
-                id: network,
-                info: network_info,
-                usage: network_usage,
-            }
-        };
-
-        items.push(get);
+pub async fn list_cli(options: &NetworkOptions) -> ResponseResult<Vec<u8>> {
+    let mut argv = vec!["host", "hardware", "network"];
+    if options.info.unwrap_or(false) {
+        argv.push("--info");
+    }
+    if options.usage.unwrap_or(false) {
+        argv.push("--usage");
     }
 
-    Ok(json_response(join_all(items).await))
+    get(
+        get_plan("host-hardware-network", Target::Host, SYSTEMD_ENV),
+        argv,
+    )
+    .await
+}
+
+pub async fn info_cli(network: &str) -> ResponseResult<Vec<u8>> {
+    get(
+        get_plan("host-hardware-network", Target::Host, SYSTEMD_ENV),
+        ["host", "hardware", "network", network, "info"],
+    )
+    .await
+}
+
+pub async fn usage_cli(network: &str) -> ResponseResult<Vec<u8>> {
+    get(
+        get_plan("host-hardware-network", Target::Host, SYSTEMD_ENV),
+        ["host", "hardware", "network", network, "usage"],
+    )
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// HTTP endpoints
+// ---------------------------------------------------------------------------
+
+#[get("")]
+pub async fn network_endpoint(options: web::Query<NetworkOptions>) -> ResponseResult<impl Responder> {
+    list_cli(&options).await.map(raw_response)
 }
 
 #[get("/info")]
 async fn info_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let network = path.into_inner();
-    info(&network).await.map(json_response)
+    info_cli(&path.into_inner()).await.map(raw_response)
 }
 
 #[get("/usage")]
 async fn usage_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let network = path.into_inner();
-    usage(&network).await.map(json_response)
+    usage_cli(&path.into_inner()).await.map(raw_response)
 }
 
-async fn info(network: impl AsRef<str>) -> ResponseResult<Info> {
+// ---------------------------------------------------------------------------
+// Runner dispatch
+// ---------------------------------------------------------------------------
+
+pub async fn dispatch(args: &IdArgs) -> ResponseResult<Vec<u8>> {
+    match &args.action {
+        None if args.id.is_none() => {
+            let items = read_folder("/sys/class/net", &ReadFolderOptions::default())
+                .await?
+                .into_iter()
+                .map(|item| item.name)
+                .collect::<Vec<_>>();
+
+            let mut networks = Vec::new();
+            for id in items {
+                let info = if args.info {
+                    info(&id).await.ok()
+                } else {
+                    None
+                };
+                let usage = if args.usage {
+                    usage(&id).await.ok()
+                } else {
+                    None
+                };
+
+                networks.push(Network { id, info, usage });
+            }
+
+            json_bytes(&networks)
+        }
+        None => json_bytes(&Some(
+            info(args.id.as_deref().unwrap_or_default()).await?,
+        )),
+        Some(IdAction::Info) => {
+            let id = args.id.as_deref().ok_or_else(|| {
+                ResponseError::new("A network id is required for info.")
+            })?;
+            json_bytes(&info(id).await?)
+        }
+        Some(IdAction::Usage) => {
+            let id = args.id.as_deref().ok_or_else(|| {
+                ResponseError::new("A network id is required for usage.")
+            })?;
+            json_bytes(&usage(id).await?)
+        }
+    }
+}
+
+pub async fn info(network: impl AsRef<str>) -> ResponseResult<Info> {
     let network = network.as_ref();
 
     let mut command = Command::new(format!("{}networkctl", systemd()));
@@ -130,7 +184,7 @@ async fn info(network: impl AsRef<str>) -> ResponseResult<Info> {
     })
 }
 
-async fn usage(network: impl AsRef<str>) -> ResponseResult<Usage> {
+pub async fn usage(network: impl AsRef<str>) -> ResponseResult<Usage> {
     let network = network.as_ref();
 
     let path = Path::new("/sys/class/net").join(network).join("statistics");

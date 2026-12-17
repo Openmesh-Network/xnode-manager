@@ -1,7 +1,10 @@
+use std::ffi::OsString;
+
 use actix_cors::Cors;
 use actix_web::{App, HttpServer};
 use common::env::socket;
 
+mod cli;
 mod common;
 mod container;
 mod host;
@@ -9,6 +12,11 @@ mod host;
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
     env_logger::init();
+
+    let args: Vec<OsString> = std::env::args_os().collect();
+    if args.len() > 1 {
+        std::process::exit(cli::main(args).await);
+    }
 
     container::prepare_module()
         .await

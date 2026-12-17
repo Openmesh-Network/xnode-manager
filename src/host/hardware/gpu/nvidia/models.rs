@@ -1,18 +1,5 @@
-use nvml_wrapper::{Nvml, error::NvmlError};
 use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex;
 
-pub struct AppData {
-    pub nvml: Mutex<Result<Nvml, NvmlError>>,
-}
-
-impl Default for AppData {
-    fn default() -> Self {
-        AppData {
-            nvml: Mutex::new(Nvml::init()),
-        }
-    }
-}
 #[derive(Serialize, Deserialize, Default)]
 pub struct GpuOptions {
     pub info: Option<bool>,

@@ -1,25 +1,83 @@
 use std::str::FromStr;
 
 use actix_web::{Responder, get, web};
-use futures::future::join_all;
 
-use crate::common::{
-    file::{ReadFolderOptions, read_file, read_folder},
-    response::{ResponseError, ResponseResult, json_response},
-    string::escaped_utf8_from_bytes,
+use crate::{
+    cli::{EMPTY, Target, get, get_plan},
+    host::hardware::cli::{IdAction, IdArgs},
+    common::{
+        file::{ReadFolderOptions, read_file, read_folder},
+        response::{ResponseError, ResponseResult, json_bytes, raw_response},
+        string::escaped_utf8_from_bytes,
+    },
 };
 
 use super::models::{Cpu, CpuOptions, Info, Usage};
 
+// ---------------------------------------------------------------------------
+// CLI endpoints
+// ---------------------------------------------------------------------------
+
+pub async fn list_cli(options: &CpuOptions) -> ResponseResult<Vec<u8>> {
+    let mut argv = vec!["host", "hardware", "cpu"];
+    if options.info.unwrap_or(false) {
+        argv.push("--info");
+    }
+    if options.usage.unwrap_or(false) {
+        argv.push("--usage");
+    }
+
+    get(
+        get_plan("host-hardware-cpu", Target::Host, EMPTY),
+        argv,
+    )
+    .await
+}
+
+pub async fn info_cli(cpu: &str) -> ResponseResult<Vec<u8>> {
+    get(
+        get_plan("host-hardware-cpu", Target::Host, EMPTY),
+        ["host", "hardware", "cpu", cpu, "info"],
+    )
+    .await
+}
+
+pub async fn usage_cli(cpu: &str) -> ResponseResult<Vec<u8>> {
+    get(
+        get_plan("host-hardware-cpu", Target::Host, EMPTY),
+        ["host", "hardware", "cpu", cpu, "usage"],
+    )
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// HTTP endpoints
+// ---------------------------------------------------------------------------
+
 #[get("")]
 async fn cpu_endpoint(options: web::Query<CpuOptions>) -> ResponseResult<impl Responder> {
-    let options = options.into_inner();
+    list_cli(&options).await.map(raw_response)
+}
 
-    let path = "/sys/devices/system/cpu";
-    let cpus = read_folder(path, &ReadFolderOptions::default())
-        .await
-        .map(|items| {
-            items
+#[get("/info")]
+async fn info_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
+    info_cli(&path.into_inner()).await.map(raw_response)
+}
+
+#[get("/usage")]
+async fn usage_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
+    usage_cli(&path.into_inner()).await.map(raw_response)
+}
+
+// ---------------------------------------------------------------------------
+// Runner dispatch
+// ---------------------------------------------------------------------------
+
+pub async fn dispatch(args: &IdArgs) -> ResponseResult<Vec<u8>> {
+    match &args.action {
+        None if args.id.is_none() => {
+            let items = read_folder("/sys/devices/system/cpu", &ReadFolderOptions::default())
+                .await?
                 .into_iter()
                 .map(|item| item.name)
                 .filter(|name| {
@@ -28,49 +86,45 @@ async fn cpu_endpoint(options: web::Query<CpuOptions>) -> ResponseResult<impl Re
                         .unwrap_or(false)
                 })
                 .map(|name| name.replace("cpu", ""))
-                .collect::<Vec<String>>()
-        })?;
+                .collect::<Vec<_>>();
 
-    let mut items = vec![];
+            let mut cpus = Vec::new();
+            for id in items {
+                let info = if args.info {
+                    info(&id).await.ok()
+                } else {
+                    None
+                };
+                let usage = if args.usage {
+                    usage(&id).await.ok()
+                } else {
+                    None
+                };
 
-    for cpu in cpus {
-        let get = async move {
-            let mut cpu_info = None;
-            if options.info.unwrap_or(false) {
-                cpu_info = info(&cpu).await.ok();
+                cpus.push(Cpu { id, info, usage });
             }
 
-            let mut cpu_usage = None;
-            if options.usage.unwrap_or(false) {
-                cpu_usage = usage(&cpu).await.ok();
-            }
-
-            Cpu {
-                id: cpu,
-                info: cpu_info,
-                usage: cpu_usage,
-            }
-        };
-
-        items.push(get);
+            json_bytes(&cpus)
+        }
+        None => json_bytes(&Some(
+            info(args.id.as_deref().unwrap_or_default()).await?,
+        )),
+        Some(IdAction::Info) => {
+            let id = args.id.as_deref().ok_or_else(|| {
+                ResponseError::new("A CPU id is required for info.")
+            })?;
+            json_bytes(&info(id).await?)
+        }
+        Some(IdAction::Usage) => {
+            let id = args.id.as_deref().ok_or_else(|| {
+                ResponseError::new("A CPU id is required for usage.")
+            })?;
+            json_bytes(&usage(id).await?)
+        }
     }
-
-    Ok(json_response(join_all(items).await))
 }
 
-#[get("/info")]
-async fn info_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let cpu = path.into_inner();
-    info(&cpu).await.map(json_response)
-}
-
-#[get("/usage")]
-async fn usage_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let cpu = path.into_inner();
-    usage(&cpu).await.map(json_response)
-}
-
-async fn info(cpu: impl AsRef<str>) -> ResponseResult<Info> {
+pub async fn info(cpu: impl AsRef<str>) -> ResponseResult<Info> {
     let cpu = cpu.as_ref();
 
     let path = "/proc/cpuinfo";
@@ -94,7 +148,7 @@ async fn info(cpu: impl AsRef<str>) -> ResponseResult<Info> {
         .and_then(Info::from_str)
 }
 
-async fn usage(cpu: impl AsRef<str>) -> ResponseResult<Usage> {
+pub async fn usage(cpu: impl AsRef<str>) -> ResponseResult<Usage> {
     let cpu = cpu.as_ref();
 
     let path = "/proc/stat";

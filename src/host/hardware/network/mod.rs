@@ -5,7 +5,7 @@ pub mod models;
 
 pub fn service() -> impl HttpServiceFactory {
     web::scope("/network").configure(|cfg| {
-        cfg.service(handlers::memory_endpoint);
+        cfg.service(handlers::network_endpoint);
         cfg.service(web::scope("/{network}").configure(|cfg| {
             cfg.service(handlers::info_endpoint);
             cfg.service(handlers::usage_endpoint);

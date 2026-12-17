@@ -53,6 +53,17 @@ pub fn raw_response<T: MessageBody + 'static>(body: T) -> impl Responder {
     HttpResponse::Ok().body(body)
 }
 
+/// Serialize a value into raw response bytes. Callers decide whether those
+/// bytes are sent with `raw_response`; responses are never double-JSON-encoded.
+pub fn json_bytes<T: serde::Serialize>(value: &T) -> ResponseResult<Vec<u8>> {
+    serde_json::to_vec(value)
+        .map_err(|e| ResponseError::new(format!("Could not serialize response: {e}")))
+}
+
+pub fn command_response(id: String) -> impl Responder {
+    json_response(crate::common::command::ResponseCommand { id })
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub enum TypedResponseError {
     PathNotFound { path: String },

@@ -2,18 +2,48 @@ use std::path::Path;
 
 use tokio::process::Command;
 
-use crate::common::{
-    btrfs::qgroup::limit,
-    command::execute_command_simple,
-    env::systemd,
-    file::{metadata, read_file, remove_file, write_file},
-    path::{get_scope_root, get_scoped_path},
-    process::{SystemCtlCommand, execute},
-    response::{ResponseError, ResponseResult, TypedResponseError},
-    string::escaped_utf8_from_bytes,
+use crate::{
+    host::permission::cli::{PermissionAction, PermissionArgs},
+    common::{
+        btrfs::qgroup::limit,
+        command::execute_command_simple,
+        env::systemd,
+        file::{metadata, read_file, remove_file, write_file},
+        path::{get_scope_root, get_scoped_path},
+        process::{SystemCtlCommand, execute},
+        response::{ResponseError, ResponseResult, TypedResponseError, json_bytes},
+        string::escaped_utf8_from_bytes,
+    },
 };
 
 use super::models::{Permission, ProcessPermission};
+
+/// Execute a host permission command in the manager process.
+pub async fn dispatch(
+    kind: &str,
+    args: &PermissionArgs,
+    body: &[u8],
+) -> ResponseResult<Vec<u8>> {
+    match &args.action {
+        crate::host::permission::cli::PermissionAction::Get => {
+            json_bytes(&get_permission(kind, &args.name).await?)
+        }
+        crate::host::permission::cli::PermissionAction::Set(options) => {
+            let permission: Permission = serde_json::from_slice(body).map_err(|e| {
+                ResponseError::new(format!("Could not parse permission from stdin: {e}"))
+            })?;
+            set_permission(
+                permission,
+                kind,
+                &args.name,
+                options.detect_changes.unwrap_or(true),
+                options.allow_restart.unwrap_or(true),
+            )
+            .await?;
+            Ok(vec![])
+        }
+    }
+}
 
 pub async fn get_permission(
     kind: impl AsRef<str>,

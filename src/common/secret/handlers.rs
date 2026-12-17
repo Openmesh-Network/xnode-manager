@@ -3,14 +3,45 @@ use std::path::Path;
 use futures::future::join_all;
 use tokio::process::Command;
 
-use crate::common::{
-    command::execute_command_simple_machine,
-    env::systemd,
-    file::{ReadFolderOptions, read_folder},
-    response::{ResponseError, ResponseResult, TypedResponseError},
+use crate::{
+    host::config::cli::{SecretAction, SecretArgs},
+    common::{
+        command::execute_command_simple_machine,
+        env::systemd,
+        file::{ReadFolderOptions, create_folder, read_folder},
+        response::{ResponseError, ResponseResult, TypedResponseError, json_bytes},
+    },
 };
 
 use super::{Secret, SecretOptions};
+
+/// Execute a secret command in the manager process. HTTP endpoints and the
+/// systemd-managed CLI runner both reach this through their handler files.
+pub async fn dispatch(
+    args: &SecretArgs,
+    config_dir: impl AsRef<Path>,
+    body: &[u8],
+) -> ResponseResult<Vec<u8>> {
+    let base = config_dir
+        .as_ref()
+        .join("xnode-config")
+        .join("secret");
+
+    match &args.action {
+        None => {
+            let options = SecretOptions {
+                get: Some(args.get),
+            };
+            json_bytes(&list(&base, &base, None::<String>, options).await?)
+        }
+        Some(SecretAction::Get { id }) => get(base.join(id), None::<String>).await,
+        Some(SecretAction::Set { id }) => {
+            create_folder(&base).await?;
+            set(base.join(id), body, None::<String>).await?;
+            Ok(vec![])
+        }
+    }
+}
 
 pub async fn list(
     host_path: impl AsRef<Path>,

@@ -1,77 +1,125 @@
-use std::path::PathBuf;
-
 use actix_web::{Responder, get, post, web};
 use tokio::process::Command;
 
 use crate::{
+    cli::{
+        CONTAINER_CREATE_ENV, DATADIR_ENV, DATADIR_SYSTEMD_BTRFS, Target, get, get_plan, post,
+        post_plan,
+    },
     common::{
         btrfs::{quota, subvolume},
         command::execute_command_simple,
         env::{build_base, datadir, default_permission, systemd},
-        file::{ReadFolderOptions, metadata, read_folder, shift, write_link},
-        nix,
+        file::{ReadFolderOptions, metadata, read_folder, write_link},
+        nix::copy as nix_copy,
         path::get_scope_root,
         process::{SystemCtlCommand, execute},
-        response::{
-            ResponseError, ResponseResult, TypedResponseError, json_response, raw_response,
-        },
+        response::{ResponseError, ResponseResult, TypedResponseError, command_response, json_bytes, raw_response},
     },
     container::models::Container,
     host::permission::handlers::{get_permission, set_permission},
 };
 
-pub fn machine(container: impl AsRef<str>) -> Option<String> {
-    let container = container.as_ref();
-    Some(format!("{container}.container"))
+// ---------------------------------------------------------------------------
+// CLI endpoints
+// ---------------------------------------------------------------------------
+
+pub async fn list_cli() -> ResponseResult<Vec<u8>> {
+    get(
+        get_plan("container-list", Target::Host, DATADIR_ENV),
+        ["container"],
+    )
+    .await
 }
 
-pub fn config_dir() -> PathBuf {
-    "/config".into()
+pub async fn create_cli(container: &str) -> ResponseResult<String> {
+    post(
+        post_plan(
+            "container-create",
+            Target::Host,
+            CONTAINER_CREATE_ENV,
+            false,
+        ),
+        None,
+        ["container", container, "create"],
+    )
+    .await
 }
+
+pub async fn remove_cli(container: &str) -> ResponseResult<String> {
+    post(
+        post_plan(
+            "container-remove",
+            Target::Host,
+            DATADIR_SYSTEMD_BTRFS,
+            false,
+        ),
+        None,
+        ["container", container, "remove"],
+    )
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// HTTP endpoints
+// ---------------------------------------------------------------------------
 
 #[get("")]
 async fn container_endpoint() -> ResponseResult<impl Responder> {
-    let path = datadir().join("container");
-    read_folder(path, &ReadFolderOptions::default())
-        .await
-        .map(|items| {
-            items
-                .into_iter()
-                .map(|item| Container { id: item.name })
-                .collect::<Vec<Container>>()
-        })
-        .map(json_response)
+    list_cli().await.map(raw_response)
 }
 
 #[post("/create")]
 async fn create_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let container = path.into_inner();
+    create_cli(&path.into_inner()).await.map(command_response)
+}
+
+#[post("/remove")]
+async fn remove_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
+    remove_cli(&path.into_inner()).await.map(command_response)
+}
+
+// ---------------------------------------------------------------------------
+// Runner dispatch
+// ---------------------------------------------------------------------------
+
+pub async fn list() -> ResponseResult<Vec<u8>> {
+    let path = datadir().join("container");
+    let items = read_folder(path, &ReadFolderOptions::default()).await?;
+
+    json_bytes(
+        &items
+            .into_iter()
+            .map(|item| Container { id: item.name })
+            .collect::<Vec<_>>(),
+    )
+}
+
+pub async fn create(name: &str) -> ResponseResult<()> {
     let kind = "container";
-    let scope = [kind, &container];
+    let scope = [kind, name];
     let root = get_scope_root(&scope);
     let data_root = root.join("data");
+
     subvolume::create(&root).await?;
     quota::enable(&root).await?;
     subvolume::create(&data_root).await?;
 
-    let permission = get_permission(kind, &container).await.or_else(|e| {
-        if let Some(typed) = &e.typed_error
-            && matches!(typed, TypedResponseError::PathNotFound { path: _path })
-        {
-            // Replace file not found with default Permission
+    let permission = get_permission(kind, name).await.or_else(|e| {
+        if let Some(TypedResponseError::PathNotFound { path: _path }) = &e.typed_error {
             return Ok(default_permission().container);
         }
 
         Err(e)
     })?;
-    set_permission(permission, kind, &container, false, false).await?;
+    set_permission(permission, kind, name, false, false).await?;
 
-    let build_base = build_base().container;
-    nix::copy(&build_base, &data_root).await?;
+    let build_base = build_base()?.container;
+    nix_copy(&build_base, &data_root).await?;
     write_link(&build_base, data_root.join("new-result")).await?;
 
-    let mut first_install = Command::new(format!("{}systemd-run", systemd()));
-    first_install.args([
+    let mut command = Command::new(format!("{}systemd-run", systemd()));
+    command.args([
         "--pipe",
         "--quiet",
         "--collect",
@@ -79,41 +127,33 @@ async fn create_endpoint(path: web::Path<String>) -> ResponseResult<impl Respond
         "Type=oneshot",
         "--root-directory",
     ]);
-    first_install.arg(&data_root);
-    first_install.arg("/new-result/first-install");
-    execute_command_simple(first_install, None::<Vec<u8>>)
+    command.arg(&data_root).arg("/new-result/first-install");
+    execute_command_simple(command, None::<Vec<u8>>)
         .await
         .map_err(|e| ResponseError::new(format!("Could not perform first install: {e}")))?;
 
-    shift(&root, "foreign").await?;
+    crate::common::file::shift(&root, "foreign").await?;
 
     execute(
         None::<String>,
-        format!("container@{container}.service"),
+        format!("container@{name}.service"),
         SystemCtlCommand::Start,
     )
-    .await?;
-
-    Ok(raw_response(()))
+    .await
 }
 
-#[post("/remove")]
-async fn remove_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let container = path.into_inner();
-    ensure_initialized(&container).await?;
+pub async fn remove(name: &str) -> ResponseResult<()> {
+    ensure_initialized(name).await?;
 
-    let scope = ["container", &container];
-    let root = get_scope_root(&scope);
+    let root = get_scope_root(&["container", name]);
 
     execute(
         None::<String>,
-        format!("container@{container}.service"),
+        format!("container@{name}.service"),
         SystemCtlCommand::Stop,
     )
     .await?;
-    subvolume::delete(&root).await?;
-
-    Ok(raw_response(()))
+    subvolume::delete(&root).await
 }
 
 pub async fn ensure_initialized(container: impl AsRef<str>) -> ResponseResult<()> {
@@ -124,9 +164,7 @@ pub async fn ensure_initialized(container: impl AsRef<str>) -> ResponseResult<()
         .await
         .map(|_metadata| ())
         .map_err(|e| {
-            if let Some(typed) = &e.typed_error
-                && matches!(typed, TypedResponseError::PathNotFound { path: _path })
-            {
+            if let Some(TypedResponseError::PathNotFound { path: _path }) = &e.typed_error {
                 ResponseError::new(format!("Container {container} hasn't been created yet."))
             } else {
                 e
