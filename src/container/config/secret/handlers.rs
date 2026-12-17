@@ -2,12 +2,10 @@ use actix_web::{Responder, get, post, web};
 
 use crate::{
     common::{
-        file::{create_folder, shift},
-        path::get_scoped_path,
-        response::{ResponseResult, json_response, raw_response},
-        secret::{self, SecretOptions, list},
+        response::{ResponseResult, command_response, raw_response},
+        secret::SecretOptions,
     },
-    container::handlers::{config_dir, ensure_initialized, machine},
+    container::config::handlers::{secret_get_cli, secret_list_cli, secret_set_cli},
 };
 
 #[get("")]
@@ -15,21 +13,15 @@ async fn secret_endpoint(
     path: web::Path<String>,
     options: web::Query<SecretOptions>,
 ) -> ResponseResult<impl Responder> {
-    let container = path.into_inner();
-    let options = options.into_inner();
-
-    let scope = ["container", &container];
-    let host_path = get_scoped_path(&scope, &["data", "config", "xnode-config", "secret"]);
-    let machine_path = config_dir().join("xnode-config").join("secret");
-    list(&host_path, &machine_path, machine(&container), options)
+    secret_list_cli(&path.into_inner(), options.into_inner().get.unwrap_or(false))
         .await
-        .map(json_response)
+        .map(raw_response)
 }
 
 #[get("/get")]
 async fn get_endpoint(path: web::Path<(String, String)>) -> ResponseResult<impl Responder> {
     let (container, secret) = path.into_inner();
-    get(&container, &secret).await.map(raw_response)
+    secret_get_cli(&container, &secret).await.map(raw_response)
 }
 
 #[post("/set")]
@@ -38,28 +30,7 @@ async fn set_endpoint(
     data: web::Bytes,
 ) -> ResponseResult<impl Responder> {
     let (container, secret) = path.into_inner();
-    ensure_initialized(&container).await?;
-
-    let scope = ["container", &container];
-    let host_path = get_scoped_path(&scope, &["data", "config", "xnode-config", "secret"]);
-    {
-        create_folder(&host_path).await?;
-        shift(&host_path, "foreign").await?;
-    }
-
-    let machine_path = config_dir()
-        .join("xnode-config")
-        .join("secret")
-        .join(&secret);
-    secret::set(&machine_path, &data, machine(container))
+    secret_set_cli(&container, &secret, data.to_vec())
         .await
-        .map(raw_response)
-}
-
-async fn get(container: impl AsRef<str>, secret: impl AsRef<str>) -> ResponseResult<Vec<u8>> {
-    let path = config_dir()
-        .join("xnode-config")
-        .join("secret")
-        .join(secret.as_ref());
-    secret::get(&path, machine(container)).await
+        .map(command_response)
 }

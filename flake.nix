@@ -17,6 +17,39 @@
     inputs.xnode-builders.lib.builders.auto {
       src = ./.;
       skipTests = true;
+      # The manager is also executed inside containers, where the host Nix
+      # store is not available. Turn the package into a self-contained folder:
+      # copy the dynamic loader and all shared libraries next to the binary
+      # and resolve them relative to it instead of through absolute store
+      # paths.
+      getArgs =
+        { pkgs, ... }:
+        {
+          override.package.common = {
+            nativeBuildInputs = [ pkgs.patchelf pkgs.binutils ];
+            postInstall = ''
+              mkdir -p "$out/lib"
+
+              binary="$out/bin/xnode-manager"
+              interpreter="$(patchelf --print-interpreter "$binary")"
+              loader="$(basename "$interpreter")"
+              cp -L "$interpreter" "$out/lib/$loader"
+
+              for library in $(ldd "$binary" | awk '/=> \// { print $3 }'); do
+                cp -L "$library" "$out/lib/$(basename "$library")"
+              done
+
+              patchelf --set-interpreter "\$ORIGIN/../lib/$loader" "$binary"
+              patchelf --set-rpath "\$ORIGIN/../lib" "$binary"
+
+              for library in "$out/lib"/*; do
+                if readelf -d "$library" >/dev/null 2>&1; then
+                  patchelf --set-rpath "\$ORIGIN" "$library"
+                fi
+              done
+            '';
+          };
+        };
       module = {
         network = false;
         storage = false;
@@ -140,6 +173,7 @@
                             --resolv-conf=off \
                             --link-journal=no \
                             --timezone=off \
+                            --bind-ro=/run/xnode-shared:/run/xnode-shared \
                             "''${args[@]}"
                         '';
                         startLimitIntervalSec = 0;
@@ -175,6 +209,7 @@
                             --machine="''${name}.virtual-machine" \
                             --slice="''${name//-/_}-virtual_machine-machine.slice" \
                             --directory="${cfg.dataDir}/virtual-machine/''${name}/data" \
+                            --bind-ro=/run/xnode-shared:/run/xnode-shared \
                             "''${args[@]}"
                         '';
                         startLimitIntervalSec = 0;
@@ -271,6 +306,38 @@
                 '';
               };
               does = { value, service, ... }: service { environment.FIND = "${value}/bin/"; };
+            };
+
+            coreutils = {
+              option = {
+                type = lib.types.str;
+                default = "/run/current-system/sw";
+                example = pkgs.coreutils.outPath;
+                description = ''
+                  coreutils equivalent executable.
+                '';
+              };
+              does = { value, service, ... }: service { environment.COREUTILS = "${value}/bin/"; };
+            };
+
+            xnodeManager = {
+              option = {
+                type = lib.types.str;
+                default = "${cfg.package}";
+                example = "${cfg.package}";
+                description = ''
+                  xnode-manager executable, shared with containers through /run/xnode-shared.
+                '';
+              };
+              does =
+                { value, service, ... }:
+                (service { environment.XNODE_MANAGER = "${value}/bin/"; })
+                // {
+                  systemd.tmpfiles.rules = [
+                    "d /run/xnode-shared 0755 root root -"
+                    "L /run/xnode-shared/xnode-manager-pkg - - - - ${value}"
+                  ];
+                };
             };
 
             buildBase = {

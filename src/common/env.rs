@@ -2,7 +2,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::host::permission::models::Permission;
+use crate::{
+    common::response::{ResponseError, ResponseResult},
+    host::permission::models::Permission,
+};
 
 fn env_var(id: &str) -> Option<String> {
     std::env::var(id)
@@ -40,14 +43,25 @@ pub fn find() -> String {
     env_var("FIND").unwrap_or("".to_string())
 }
 
+pub fn coreutils() -> String {
+    env_var("COREUTILS").unwrap_or("".to_string())
+}
+
+pub fn xnode_manager() -> String {
+    env_var("XNODE_MANAGER").unwrap_or("".to_string())
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct BuildBase {
     pub container: String,
 }
-pub fn build_base() -> BuildBase {
-    env_var("BUILD_BASE")
-        .and_then(|build_base| serde_json::from_str(&build_base).ok())
-        .expect("Invalid BUILD_BASE specified.")
+pub fn build_base() -> ResponseResult<BuildBase> {
+    let build_base = env_var("BUILD_BASE").ok_or_else(|| {
+        ResponseError::new("BUILD_BASE is not set.")
+    })?;
+
+    serde_json::from_str(&build_base)
+        .map_err(|e| ResponseError::new(format!("Invalid BUILD_BASE specified: {e}")))
 }
 
 #[derive(Serialize, Deserialize)]

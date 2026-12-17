@@ -2,45 +2,27 @@ use actix_web::{Responder, get, post, web};
 
 use crate::{
     common::{
-        file::create_folder,
-        response::{ResponseResult, json_response, raw_response},
-        secret::{self, SecretOptions, list},
+        response::{ResponseResult, command_response, raw_response},
+        secret::SecretOptions,
     },
-    host::handlers::{config_dir, machine},
+    host::config::handlers::{secret_get_cli, secret_list_cli, secret_set_cli},
 };
 
 #[get("")]
 async fn secret_endpoint(options: web::Query<SecretOptions>) -> ResponseResult<impl Responder> {
-    let options = options.into_inner();
-
-    let path = config_dir().join("xnode-config").join("secret");
-    list(&path, &path, machine(), options)
-        .await
-        .map(json_response)
-}
-
-#[get("/get")]
-async fn get_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let secret = path.into_inner();
-    get(&secret).await.map(raw_response)
-}
-
-#[post("/set")]
-async fn set_endpoint(path: web::Path<String>, data: web::Bytes) -> ResponseResult<impl Responder> {
-    let secret = path.into_inner();
-    let path = config_dir().join("xnode-config").join("secret");
-    {
-        create_folder(&path).await?;
-    }
-    secret::set(path.join(&secret), &data, machine())
+    secret_list_cli(options.into_inner().get.unwrap_or(false))
         .await
         .map(raw_response)
 }
 
-async fn get(secret: impl AsRef<str>) -> ResponseResult<Vec<u8>> {
-    let path = config_dir()
-        .join("xnode-config")
-        .join("secret")
-        .join(secret.as_ref());
-    secret::get(&path, machine()).await
+#[get("/get")]
+async fn get_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
+    secret_get_cli(&path.into_inner()).await.map(raw_response)
+}
+
+#[post("/set")]
+async fn set_endpoint(path: web::Path<String>, data: web::Bytes) -> ResponseResult<impl Responder> {
+    secret_set_cli(&path.into_inner(), data.to_vec())
+        .await
+        .map(command_response)
 }

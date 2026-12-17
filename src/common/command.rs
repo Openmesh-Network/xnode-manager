@@ -98,6 +98,88 @@ pub async fn execute_command_simple(
     }
 }
 
+/// Add `--setenv=KEY=value` arguments for the given environment values.
+pub fn add_env<'a>(
+    command: &mut Command,
+    envs: impl IntoIterator<Item = (&'a str, Option<String>)>,
+) {
+    for (key, value) in envs {
+        if let Some(value) = value {
+            command.arg(format!("--setenv={key}={value}"));
+        }
+    }
+}
+
+/// Build `ExecStartPre` commands that wait for dependency units to finish.
+pub fn gate_commands(
+    after_unit: &[String],
+    after_unit_success: &[String],
+) -> Vec<String> {
+    if after_unit.is_empty() && after_unit_success.is_empty() {
+        return Vec::new();
+    }
+
+    let systemctl = format!("{}systemctl", systemd());
+    let mut commands = Vec::new();
+
+    for id in after_unit {
+        let not_found = gate_error(id, "not found.");
+        let not_finished = gate_error(id, "has not finished.");
+        let script = format!(
+            "set -e; u=$1; \
+             l=$({systemctl} show -p LoadState --value \"$u\"); \
+             if [ \"$l\" = not-found ]; then printf '%s\\n' {}; exit 1; fi; \
+             a=$({systemctl} show -p ActiveState --value \"$u\"); \
+             s=$({systemctl} show -p SubState --value \"$u\"); \
+             if [ \"$a/$s\" != active/exited ] && [ \"$a\" != failed ]; then printf '%s\\n' {}; exit 1; fi",
+            quote_arg(&not_found),
+            quote_arg(&not_finished)
+        );
+
+        commands.push(format!(
+            "/bin/sh -c {} gate {}",
+            quote_arg(&script),
+            quote_arg(id)
+        ));
+    }
+
+    for id in after_unit_success {
+        let not_found = gate_error(id, "not found.");
+        let did_not_succeed = gate_error(id, "did not succeed.");
+        let script = format!(
+            "set -e; u=$1; \
+             l=$({systemctl} show -p LoadState --value \"$u\"); \
+             if [ \"$l\" = not-found ]; then printf '%s\\n' {}; exit 1; fi; \
+             a=$({systemctl} show -p ActiveState --value \"$u\"); \
+             s=$({systemctl} show -p SubState --value \"$u\"); \
+             r=$({systemctl} show -p Result --value \"$u\"); \
+             if [ \"$a/$s\" != active/exited ] || [ \"$r\" != success ]; then printf '%s\\n' {}; exit 1; fi",
+            quote_arg(&not_found),
+            quote_arg(&did_not_succeed)
+        );
+
+        commands.push(format!(
+            "/bin/sh -c {} gate {}",
+            quote_arg(&script),
+            quote_arg(id)
+        ));
+    }
+
+    commands
+}
+
+fn gate_error(id: &str, message: &str) -> String {
+    serde_json::json!({
+        "error": format!("Dependency {id} {message}"),
+        "typed_error": null,
+    })
+    .to_string()
+}
+
+fn quote_arg(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
 pub async fn execute_command_simple_machine(
     command: Command,
     stdin: Option<impl AsRef<[u8]>>,
@@ -125,66 +207,4 @@ pub async fn execute_command_simple_machine(
     command.arg(program).args(base_command.get_args());
 
     execute_command_simple(command, stdin).await
-}
-
-pub async fn execute_command_wrapped(
-    command: Command,
-    name: &str,
-    machine: Option<impl AsRef<str>>,
-    options: impl AsRef<CommandOptions>,
-) -> SimpleCommandResult {
-    let mut base_command = command.into_std();
-    let options = options.as_ref();
-
-    let mut command = Command::new(format!("{}systemd-run", systemd()));
-    command.args([
-        "--no-block",
-        "--quiet",
-        "--collect",
-        "--service-type",
-        "oneshot",
-        "--unit",
-        &get_wrapped_unit(name),
-    ]);
-
-    if let Some(machine) = &machine {
-        command.args(["--machine", machine.as_ref()]);
-    }
-
-    if let Some(after) = &options.after {
-        match after {
-            CommandAfter::Command { id, condition } => {
-                command.args(["--property", &format!("After={id}")]);
-                if let Some(condition) = condition {
-                    match condition {
-                        CommandAfterCondition::Always => {}
-                        CommandAfterCondition::Success => {
-                            command.args(["--property", &format!("Requires={id}")]);
-                        }
-                    };
-                }
-            }
-            CommandAfter::Date { date } => {
-                command.args(["--on-calendar", &format!("@{date}")]);
-            }
-        };
-    }
-
-    for (key, value) in base_command.get_envs() {
-        if let Some(value) = value {
-            command
-                .arg("--setenv")
-                .arg([key, value].join(OsStr::new("=")));
-        }
-    }
-    base_command.env_clear();
-
-    let program = base_command.get_program();
-    command.arg(program).args(base_command.get_args());
-
-    execute_command_simple(command, None::<Vec<u8>>).await
-}
-
-pub fn get_wrapped_unit(name: &str) -> String {
-    format!("command-{name}.service")
 }

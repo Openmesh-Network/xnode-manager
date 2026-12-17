@@ -359,15 +359,3 @@ pub async fn shift(path: impl AsRef<Path>, range: impl AsRef<str>) -> ResponseRe
             ))
         })
 }
-
-pub fn remove_first_slash(string: &str) -> &str {
-    let mut chars = string.chars();
-
-    if let Some(char) = chars.next()
-        && char != '/'
-    {
-        return string;
-    }
-
-    chars.as_str()
-}

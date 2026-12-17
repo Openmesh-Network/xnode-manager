@@ -1,108 +1,14 @@
-use std::{fmt::Display, path::Path};
+use std::path::Path;
 
 use tokio::process::Command;
 
 use crate::common::{
-    command::{
-        CommandOptions, execute_command_simple, execute_command_simple_machine,
-        execute_command_wrapped,
-    },
+    command::{execute_command_simple, execute_command_simple_machine},
     env::nix,
     response::{ResponseError, ResponseResult},
 };
 
-use super::{
-    ApplyWhen,
-    models::{CliFlakeMetadata, FlakeMetadata},
-};
-
-pub enum Operation {
-    Update,
-    Build,
-    Apply,
-}
-impl Display for Operation {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}",
-            match self {
-                Operation::Update => "update",
-                Operation::Build => "build",
-                Operation::Apply => "apply",
-            }
-        )
-    }
-}
-
-pub async fn build(
-    flake: impl AsRef<Path>,
-    machine: Option<impl AsRef<str>>,
-    options: impl AsRef<CommandOptions>,
-) -> ResponseResult<()> {
-    let flake = flake.as_ref();
-
-    let mut command = Command::new(format!("{}nix", nix()));
-    let out_link = flake.parent().unwrap_or(Path::new("/")).join("new-result");
-    command
-        .env("NIX_REMOTE", "daemon")
-        .arg("build")
-        .arg(format!(
-            "{flake}#nixosConfigurations.xnode.config.system.build.toplevel",
-            flake = flake.to_string_lossy()
-        ))
-        .arg("--out-link")
-        .arg(out_link);
-
-    // For error logging
-    let machine_str = machine
-        .as_ref()
-        .map(|m| format!("machine:{m}", m = m.as_ref()))
-        .unwrap_or("host".to_string());
-
-    execute_command_wrapped(command, &Operation::Build.to_string(), machine, options)
-        .await
-        .map(|_output| ())
-        .map_err(|e| {
-            ResponseError::new(format!(
-                "Could not build {flake} on {machine_str}: {e}",
-                flake = flake.display()
-            ))
-        })
-}
-
-pub async fn update<INPUTS: AsRef<str>>(
-    inputs: &[INPUTS],
-    flake: impl AsRef<Path>,
-    machine: Option<impl AsRef<str>>,
-    options: impl AsRef<CommandOptions>,
-) -> ResponseResult<()> {
-    let flake = flake.as_ref();
-
-    let mut command = Command::new(format!("{}nix", nix()));
-    command
-        .env("NIX_REMOTE", "daemon")
-        .args(["flake", "update"])
-        .args(inputs.iter().map(|s| s.as_ref()))
-        .arg("--flake")
-        .arg(flake);
-
-    // For error logging
-    let machine_str = machine
-        .as_ref()
-        .map(|m| format!("machine:{m}", m = m.as_ref()))
-        .unwrap_or("host".to_string());
-
-    execute_command_wrapped(command, &Operation::Update.to_string(), machine, options)
-        .await
-        .map(|_output| ())
-        .map_err(|e| {
-            ResponseError::new(format!(
-                "Could not update {flake} on {machine_str}: {e}",
-                flake = flake.display()
-            ))
-        })
-}
+use super::models::{CliFlakeMetadata, FlakeMetadata};
 
 pub async fn flake_metadata(
     flake: &str,
@@ -175,6 +81,58 @@ pub async fn eval(statement: &str, machine: Option<impl AsRef<str>>) -> Response
         .map_err(|e| ResponseError::new(format!("Eval result could not be decoded as UTF8: {e}.")))
 }
 
+pub async fn update(inputs: &[String], flake: &Path) -> ResponseResult<()> {
+    let mut command = Command::new(format!("{}nix", nix()));
+    command
+        .env("NIX_REMOTE", "daemon")
+        .args(["flake", "update"])
+        .args(inputs)
+        .arg("--flake")
+        .arg(flake);
+
+    execute_command_simple(command, None::<Vec<u8>>)
+        .await
+        .map(|_| ())
+        .map_err(|e| ResponseError::new(format!("Could not update {}: {e}", flake.display())))
+}
+
+pub async fn build(flake: &Path) -> ResponseResult<()> {
+    let out_link = flake.parent().unwrap_or(Path::new("/")).join("new-result");
+
+    let mut command = Command::new(format!("{}nix", nix()));
+    command
+        .env("NIX_REMOTE", "daemon")
+        .arg("build")
+        .arg(format!(
+            "{}#nixosConfigurations.xnode.config.system.build.toplevel",
+            flake.display()
+        ))
+        .arg("--out-link")
+        .arg(out_link);
+
+    execute_command_simple(command, None::<Vec<u8>>)
+        .await
+        .map(|_| ())
+        .map_err(|e| ResponseError::new(format!("Could not build {}: {e}", flake.display())))
+}
+
+pub async fn apply(result_link: &Path, when: &str) -> ResponseResult<()> {
+    let binary = result_link.join("bin").join("switch-to-configuration");
+
+    let mut command = Command::new(&binary);
+    command.arg(when);
+
+    execute_command_simple(command, None::<Vec<u8>>)
+        .await
+        .map(|_| ())
+        .map_err(|e| {
+            ResponseError::new(format!(
+                "Could not apply configuration from {}: {e}",
+                result_link.display()
+            ))
+        })
+}
+
 pub async fn copy(source: impl AsRef<Path>, destination: impl AsRef<Path>) -> ResponseResult<()> {
     let source = source.as_ref();
     let destination = destination.as_ref();
@@ -195,31 +153,6 @@ pub async fn copy(source: impl AsRef<Path>, destination: impl AsRef<Path>) -> Re
                 "Could not copy {source} to nix root {destination}: {e}",
                 source = source.display(),
                 destination = destination.display(),
-            ))
-        })
-}
-
-pub async fn switch_to_configuration(
-    when: ApplyWhen,
-    root: impl AsRef<Path>,
-    machine: Option<impl AsRef<str>>,
-    options: impl AsRef<CommandOptions>,
-) -> ResponseResult<()> {
-    let root = root.as_ref();
-
-    let mut command = Command::new("/new-result/bin/switch-to-configuration");
-    command.arg(match when {
-        ApplyWhen::Now => "switch",
-        ApplyWhen::NextBoot => "boot",
-    });
-
-    execute_command_wrapped(command, &Operation::Apply.to_string(), machine, options)
-        .await
-        .map(|_output| ())
-        .map_err(|e| {
-            ResponseError::new(format!(
-                "Could not apply configuration to {root}: {e}",
-                root = root.display()
             ))
         })
 }
