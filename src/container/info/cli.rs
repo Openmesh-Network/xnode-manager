@@ -19,13 +19,13 @@ pub enum FlakeCommand {
 
 #[derive(Args)]
 pub struct FlakeMetadataArgs {
-    #[arg(long)]
+    #[arg(long, allow_hyphen_values = true)]
     pub flake: String,
 }
 
 #[derive(Args)]
 pub struct EvalArgs {
-    #[arg(long)]
+    #[arg(long, allow_hyphen_values = true)]
     pub statement: String,
     #[arg(long)]
     pub config: bool,

@@ -1,7 +1,7 @@
 use clap::Subcommand;
 
 use crate::{
-    cli::{Kind, Plan, Target},
+    cli::{Plan, Target},
     common::response::ResponseResult,
 };
 
@@ -35,7 +35,7 @@ impl Command {
         }
     }
 
-    pub async fn dispatch(&self, body: &[u8]) -> ResponseResult<Vec<u8>> {
+    pub async fn dispatch(&self, body: crate::cli::body::Body) -> ResponseResult<crate::common::response::ResponseBody> {
         let config_dir = crate::host::handlers::config_dir();
         let result_link = crate::common::path::get_scoped_path(&["host"], &["new-result"]);
 
@@ -45,11 +45,11 @@ impl Command {
                     .await
             }
             Command::File(file) => crate::host::file::handlers::dispatch(file, body).await,
-            Command::Hardware(hardware) => hardware.dispatch().await,
-            Command::Info(info) => crate::host::info::handlers::dispatch(info, &config_dir).await,
+            Command::Hardware(hardware) => hardware.dispatch().await.map(Into::into),
+            Command::Info(info) => crate::host::info::handlers::dispatch(info, &config_dir).await.map(Into::into),
             Command::Permission(permission) => permission.dispatch(body).await,
-            Command::Power(power) => crate::host::power::handlers::dispatch(power).await,
-            Command::Process(process) => crate::host::process::handlers::dispatch(process).await,
+            Command::Power(power) => crate::host::power::handlers::dispatch(power).await.map(Into::into),
+            Command::Process(process) => crate::host::process::handlers::dispatch(process).await.map(Into::into),
         }
     }
 }

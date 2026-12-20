@@ -1,19 +1,21 @@
 use std::pin::Pin;
 
 use actix_web::{Responder, post, web};
-use futures::Stream;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::{
-    cli::{DATADIR_BTRFS, DATADIR_SYSTEMD_BTRFS, Target, post as cli_post, post_plan},
+    cli::{body::Body, post as cli_post},
     container::transfer::cli::{ReceiveArgs, SendArgs},
     common::{
         btrfs::{receive as btrfs_receive, send as btrfs_send},
         file::{create_folder, shift},
         path::get_scoped_path,
-        response::{ResponseError, ResponseResult, command_response},
+        response::{ResponseBody, ResponseError, ResponseResult, command_response},
     },
-    container::{handlers::ensure_initialized, transfer::backup::models::{Compression, ReceiveQuery, SendData, SendQuery}},
+    container::{
+        handlers::ensure_initialized,
+        transfer::backup::models::{Compression, ReceiveQuery, SendData, SendQuery},
+    },
 };
 
 // ---------------------------------------------------------------------------
@@ -23,20 +25,17 @@ use crate::{
 pub async fn receive_cli(
     container: &str,
     args: &ReceiveArgs,
-    body: Vec<u8>,
+    body: Body,
 ) -> ResponseResult<String> {
-    let mut argv = vec!["container", container, "transfer", "backup", "receive"];
+    let mut argv: Vec<String> = ["container", container, "transfer", "backup", "receive"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
     if let Some(compression) = &args.compression {
-        argv.extend(["--compression", compression]);
+        argv.push(format!("--compression={compression}"));
     }
 
-    let plan = post_plan(
-        format!("container-transfer-receive-{container}"),
-        Target::Host,
-        DATADIR_SYSTEMD_BTRFS,
-        true,
-    );
-    cli_post(plan, Some(body), argv).await
+    cli_post(body, argv, Default::default()).await
 }
 
 pub async fn send_cli(container: &str, args: &SendArgs) -> ResponseResult<String> {
@@ -45,31 +44,20 @@ pub async fn send_cli(container: &str, args: &SendArgs) -> ResponseResult<String
         .map(str::to_string)
         .collect();
     for backup in &args.send {
-        argv.push("--send".to_string());
-        argv.push(backup.clone());
+        argv.push(format!("--send={backup}"));
     }
     for backup in &args.common {
-        argv.push("--common".to_string());
-        argv.push(backup.clone());
+        argv.push(format!("--common={backup}"));
     }
-    argv.push("--receive".to_string());
-    argv.push(args.receive.clone());
+    argv.push(format!("--receive={}", args.receive));
     if let Some(compression) = &args.compression {
-        argv.push("--compression".to_string());
-        argv.push(compression.clone());
+        argv.push(format!("--compression={compression}"));
     }
     if let Some(level) = args.compression_level {
-        argv.push("--compression-level".to_string());
-        argv.push(level.to_string());
+        argv.push(format!("--compression-level={level}"));
     }
 
-    let plan = post_plan(
-        format!("container-transfer-send-{container}"),
-        Target::Host,
-        DATADIR_BTRFS,
-        false,
-    );
-    cli_post(plan, None, argv).await
+    cli_post(Body::None, argv, Default::default()).await
 }
 
 // ---------------------------------------------------------------------------
@@ -80,20 +68,25 @@ pub async fn send_cli(container: &str, args: &SendArgs) -> ResponseResult<String
 async fn receive_endpoint(
     path: web::Path<String>,
     query: web::Query<ReceiveQuery>,
-    body: web::Bytes,
+    payload: web::Payload,
 ) -> ResponseResult<impl Responder> {
     let container = path.into_inner();
-    let compression = query.into_inner().compression.map(|compression| match compression {
-        Compression::Zstd => "zstd".to_string(),
-    });
+    let args = ReceiveArgs {
+        compression: query.into_inner().compression.map(|compression| match compression {
+            Compression::Zstd => "zstd".to_string(),
+        }),
+    };
 
-    receive_cli(
-        &container,
-        &ReceiveArgs { compression },
-        body.to_vec(),
-    )
-    .await
-    .map(command_response)
+    use futures::StreamExt;
+    use tokio_util::io::StreamReader;
+    let stream = payload.map(|chunk| {
+        chunk.map_err(|e| std::io::Error::other(format!("Could not read request body: {e}")))
+    });
+    let body = Body::Stream(Box::pin(StreamReader::new(stream)));
+
+    receive_cli(&container, &args, body)
+        .await
+        .map(command_response)
 }
 
 #[post("/send")]
@@ -126,47 +119,52 @@ async fn send_endpoint(
 pub async fn dispatch(
     container: &str,
     command: &crate::container::transfer::cli::TransferBackupCommand,
-    body: &[u8],
-) -> ResponseResult<Vec<u8>> {
+    body: Body,
+) -> ResponseResult<ResponseBody> {
     match command {
         crate::container::transfer::cli::TransferBackupCommand::Receive(args) => {
-            receive(container, args, body).await
+            receive(container, args, body).await?;
+            Ok(ResponseBody::empty())
         }
-        crate::container::transfer::cli::TransferBackupCommand::Send(args) => send(container, args).await,
+        crate::container::transfer::cli::TransferBackupCommand::Send(args) => {
+            send(container, args).await?;
+            Ok(ResponseBody::empty())
+        }
     }
 }
 
-async fn receive(
-    name: &str,
-    args: &ReceiveArgs,
-    body: &[u8],
-) -> ResponseResult<Vec<u8>> {
+async fn receive(name: &str, args: &ReceiveArgs, body: Body) -> ResponseResult<()> {
     ensure_initialized(name).await?;
 
     let path = get_scoped_path(&["container", name], &["backup"]);
     create_folder(&path).await?;
     shift(&path, "foreign").await?;
 
-    let body = match args.compression.as_deref() {
-        Some("zstd") => decompress_zstd(body).await?,
+    let reader = body.into_reader()?;
+    let received: Pin<Box<dyn AsyncRead + Unpin>> = match args.compression.as_deref() {
+        Some("zstd") => Box::pin(async_compression::tokio::bufread::ZstdDecoder::new(
+            tokio::io::BufReader::new(reader),
+        )),
         Some(other) => {
             return Err(ResponseError::new(format!(
                 "Unknown compression {other}. Supported: zstd."
             )));
         }
-        None => body.to_vec(),
+        None => Box::pin(reader),
     };
 
-    let stream: Pin<Box<dyn Stream<Item = std::io::Result<actix_web::web::Bytes>> + Send>> =
-        Box::pin(futures::stream::once(async move {
-            Ok::<_, std::io::Error>(actix_web::web::Bytes::from(body))
-        }));
-
+    use futures::StreamExt;
+    use tokio_util::io::ReaderStream;
+    let stream = ReaderStream::new(received).map(|chunk| {
+        chunk
+            .map(|bytes| bytes)
+            .map_err(|e| e.to_string())
+    });
     btrfs_receive(&path, stream).await?;
-    Ok(vec![])
+    Ok(())
 }
 
-async fn send(name: &str, args: &SendArgs) -> ResponseResult<Vec<u8>> {
+async fn send(name: &str, args: &SendArgs) -> ResponseResult<()> {
     ensure_initialized(name).await?;
 
     let scope = ["container", name];
@@ -242,17 +240,5 @@ async fn send(name: &str, args: &SendArgs) -> ResponseResult<Vec<u8>> {
         )));
     }
 
-    Ok(vec![])
-}
-
-async fn decompress_zstd(body: &[u8]) -> ResponseResult<Vec<u8>> {
-    use async_compression::tokio::bufread::ZstdDecoder;
-
-    let mut decoder = ZstdDecoder::new(tokio::io::BufReader::new(body));
-    let mut output = Vec::new();
-    decoder.read_to_end(&mut output).await.map_err(|e| {
-        ResponseError::new(format!("Could not decompress zstd backup stream: {e}"))
-    })?;
-
-    Ok(output)
+    Ok(())
 }

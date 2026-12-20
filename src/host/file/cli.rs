@@ -22,13 +22,13 @@ pub enum FileCommand {
 
 #[derive(Args)]
 pub struct PathArgs {
-    #[arg(long)]
+    #[arg(long, allow_hyphen_values = true)]
     pub path: String,
 }
 
 #[derive(Args)]
 pub struct ReadFolderArgs {
-    #[arg(long)]
+    #[arg(long, allow_hyphen_values = true)]
     pub path: String,
     #[arg(long)]
     pub metadata: bool,
@@ -40,7 +40,9 @@ pub struct ReadFolderArgs {
 
 #[derive(Args)]
 pub struct SourceDestinationArgs {
+    #[arg(allow_hyphen_values = true)]
     pub source: String,
+    #[arg(allow_hyphen_values = true)]
     pub destination: String,
 }
 

@@ -1,7 +1,10 @@
-use std::{fmt::Display, io::ErrorKind, path::Path};
+use std::{fmt::Display, io::ErrorKind, path::Path, pin::Pin};
 
-use actix_web::{HttpResponse, Responder, body::MessageBody};
+use actix_web::{HttpResponse, Responder, body::{BodyStream, BoxBody, MessageBody}};
+use futures::Stream;
 use serde::{Deserialize, Serialize};
+use tokio::io::AsyncRead;
+use tokio_util::io::ReaderStream;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ResponseError {
@@ -45,6 +48,32 @@ impl actix_web::ResponseError for ResponseError {
 
 pub type ResponseResult<T> = Result<T, ResponseError>;
 
+pub type ByteStream = Pin<Box<dyn Stream<Item = Result<actix_web::web::Bytes, std::io::Error>> + Send>>;
+
+pub enum ResponseBody {
+    Bytes(Vec<u8>),
+    Stream(ByteStream),
+}
+
+impl ResponseBody {
+    pub fn empty() -> Self {
+        Self::Bytes(Vec::new())
+    }
+
+    pub fn from_reader<R>(reader: R) -> Self
+    where
+        R: AsyncRead + Send + Unpin + 'static,
+    {
+        Self::Stream(Box::pin(ReaderStream::new(reader)))
+    }
+}
+
+impl From<Vec<u8>> for ResponseBody {
+    fn from(value: Vec<u8>) -> Self {
+        Self::Bytes(value)
+    }
+}
+
 pub fn json_response<T: serde::Serialize>(body: T) -> impl Responder {
     HttpResponse::Ok().json(body)
 }
@@ -53,11 +82,22 @@ pub fn raw_response<T: MessageBody + 'static>(body: T) -> impl Responder {
     HttpResponse::Ok().body(body)
 }
 
+pub fn raw_body_response(body: ResponseBody) -> HttpResponse<BoxBody> {
+    match body {
+        ResponseBody::Bytes(bytes) => HttpResponse::Ok().body(bytes),
+        ResponseBody::Stream(stream) => HttpResponse::Ok().body(BodyStream::new(stream)),
+    }
+}
+
 /// Serialize a value into raw response bytes. Callers decide whether those
 /// bytes are sent with `raw_response`; responses are never double-JSON-encoded.
 pub fn json_bytes<T: serde::Serialize>(value: &T) -> ResponseResult<Vec<u8>> {
     serde_json::to_vec(value)
         .map_err(|e| ResponseError::new(format!("Could not serialize response: {e}")))
+}
+
+pub fn json_body<T: serde::Serialize>(value: &T) -> ResponseResult<ResponseBody> {
+    Ok(ResponseBody::Bytes(json_bytes(value)?))
 }
 
 pub fn command_response(id: String) -> impl Responder {

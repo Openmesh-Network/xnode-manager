@@ -1,7 +1,7 @@
-use std::{ffi::OsStr, fmt::Display, io::Error, process::Stdio};
+use std::{ffi::OsStr, fmt::Display, io::Error, pin::Pin, process::Stdio};
 
 use serde::{Deserialize, Serialize};
-use tokio::process::Command;
+use tokio::{io::AsyncRead, process::Command};
 
 use crate::common::{env::systemd, string::escaped_utf8_from_bytes};
 
@@ -188,7 +188,7 @@ pub async fn execute_command_simple_machine(
     let mut base_command = command.into_std();
 
     let mut command = Command::new(format!("{}systemd-run", systemd()));
-    command.args(["--pipe", "--quiet", "--collect"]);
+    command.args(["--pipe", "--quiet"]);
 
     if let Some(machine) = &machine {
         command.args(["--machine", machine.as_ref()]);
@@ -207,4 +207,75 @@ pub async fn execute_command_simple_machine(
     command.arg(program).args(base_command.get_args());
 
     execute_command_simple(command, stdin).await
+}
+
+/// Like [`execute_command_simple`], but streams stdin from an async reader
+/// instead of buffering it in memory first.
+pub async fn execute_command_simple_stream(
+    mut command: Command,
+    stdin: Option<Pin<Box<dyn AsyncRead + Unpin>>>,
+) -> SimpleCommandResult {
+    log::info!("Executing command: {:?}", command);
+
+    if stdin.is_some() {
+        command.stdin(Stdio::piped());
+    }
+    command.stderr(Stdio::piped());
+    command.stdout(Stdio::piped());
+
+    let mut child = command
+        .spawn()
+        .map_err(|e| SimpleCommandError::CommandError { e })?;
+
+    if let Some(mut reader) = stdin
+        && let Some(mut writer) = child.stdin.take()
+    {
+        tokio::io::copy(&mut reader, &mut writer)
+            .await
+            .map_err(|e| SimpleCommandError::CommandError { e })?;
+    }
+
+    match child.wait_with_output().await {
+        Ok(output_raw) => {
+            if !output_raw.status.success() {
+                return Err(SimpleCommandError::OutputError {
+                    output: output_raw.stderr,
+                });
+            }
+
+            Ok(output_raw.stdout)
+        }
+        Err(e) => Err(SimpleCommandError::CommandError { e }),
+    }
+}
+
+/// Like [`execute_command_simple_machine`], but streams stdin from an async
+/// reader instead of buffering it in memory first.
+pub async fn execute_command_simple_machine_stream(
+    command: Command,
+    stdin: Option<Pin<Box<dyn AsyncRead + Unpin>>>,
+    machine: Option<impl AsRef<str>>,
+) -> SimpleCommandResult {
+    let mut base_command = command.into_std();
+
+    let mut command = Command::new(format!("{}systemd-run", systemd()));
+    command.args(["--pipe", "--quiet"]);
+
+    if let Some(machine) = &machine {
+        command.args(["--machine", machine.as_ref()]);
+    }
+
+    for (key, value) in base_command.get_envs() {
+        if let Some(value) = value {
+            command
+                .arg("--setenv")
+                .arg([key, value].join(OsStr::new("=")));
+        }
+    }
+    base_command.env_clear();
+
+    let program = base_command.get_program();
+    command.arg(program).args(base_command.get_args());
+
+    execute_command_simple_stream(command, stdin).await
 }

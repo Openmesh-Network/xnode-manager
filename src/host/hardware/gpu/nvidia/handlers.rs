@@ -2,7 +2,7 @@ use actix_web::{Responder, get, web};
 use nvml_wrapper::Nvml;
 
 use crate::{
-    cli::{EMPTY, Target, get, get_plan},
+    cli::get_bytes,
     host::hardware::cli::{IdAction, IdArgs},
     common::response::{ResponseError, ResponseResult, json_bytes, raw_response},
 };
@@ -22,26 +22,17 @@ pub async fn list_cli(options: &GpuOptions) -> ResponseResult<Vec<u8>> {
         argv.push("--usage");
     }
 
-    get(
-        get_plan("host-hardware-gpu-nvidia", Target::Host, EMPTY),
-        argv,
-    )
+    get_bytes(argv)
     .await
 }
 
 pub async fn info_cli(gpu: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("host-hardware-gpu-nvidia", Target::Host, EMPTY),
-        ["host", "hardware", "gpu", "nvidia", gpu, "info"],
-    )
+    get_bytes(["host", "hardware", "gpu", "nvidia", gpu, "info"])
     .await
 }
 
 pub async fn usage_cli(gpu: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("host-hardware-gpu-nvidia", Target::Host, EMPTY),
-        ["host", "hardware", "gpu", "nvidia", gpu, "usage"],
-    )
+    get_bytes(["host", "hardware", "gpu", "nvidia", gpu, "usage"])
     .await
 }
 

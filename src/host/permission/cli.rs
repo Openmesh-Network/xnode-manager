@@ -13,6 +13,7 @@ pub enum PermissionCommand {
 
 #[derive(Args)]
 pub struct PermissionArgs {
+    #[arg(allow_hyphen_values = true)]
     pub name: String,
 
     #[command(subcommand)]
@@ -60,13 +61,14 @@ impl PermissionCommand {
         })
     }
 
-    pub async fn dispatch(&self, body: &[u8]) -> ResponseResult<Vec<u8>> {
+    pub async fn dispatch(&self, body: crate::cli::body::Body) -> ResponseResult<crate::common::response::ResponseBody> {
+        let body = body.into_bytes().await?;
         match self {
             PermissionCommand::Container(args) => {
-                crate::host::permission::container::handlers::dispatch(args, body).await
+                crate::host::permission::container::handlers::dispatch(args, &body).await.map(Into::into)
             }
             PermissionCommand::VirtualMachine(args) => {
-                crate::host::permission::virtual_machine::handlers::dispatch(args, body).await
+                crate::host::permission::virtual_machine::handlers::dispatch(args, &body).await.map(Into::into)
             }
         }
     }

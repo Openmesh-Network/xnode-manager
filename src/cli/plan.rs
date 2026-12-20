@@ -1,7 +1,6 @@
 use crate::common::{
     command::{CommandAfter, CommandAfterCondition},
     env::datadir,
-    response::ResponseResult,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]

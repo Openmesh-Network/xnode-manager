@@ -1,7 +1,7 @@
 use actix_web::{Responder, get, post, web};
 
 use crate::{
-    cli::{SYSTEMD_ENV, Target, get, get_plan, post, post_plan},
+    cli::post,
     common::{
         process::{LogLevel, LogQuery, ProcessOptions},
         response::{ResponseResult, command_response, raw_response},
@@ -11,10 +11,6 @@ use crate::{
 // ---------------------------------------------------------------------------
 // CLI endpoints
 // ---------------------------------------------------------------------------
-
-fn target(container: &str) -> Target {
-    Target::Container(container.to_string())
-}
 
 pub async fn list_cli(container: &str, options: &ProcessOptions) -> ResponseResult<Vec<u8>> {
     let mut argv = vec!["container", container, "process"];
@@ -28,35 +24,19 @@ pub async fn list_cli(container: &str, options: &ProcessOptions) -> ResponseResu
         argv.push("--usage");
     }
 
-    get(
-        get_plan("container-process-list", target(container), SYSTEMD_ENV),
-        argv,
-    )
-    .await
+    crate::cli::get_bytes(argv).await
 }
 
 pub async fn info_cli(container: &str, unit: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("container-process-info", target(container), SYSTEMD_ENV),
-        ["container", container, "process", unit, "info"],
-    )
-    .await
+    crate::cli::get_bytes(["container", container, "process", unit, "info"]).await
 }
 
 pub async fn status_cli(container: &str, unit: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("container-process-status", target(container), SYSTEMD_ENV),
-        ["container", container, "process", unit, "status"],
-    )
-    .await
+    crate::cli::get_bytes(["container", container, "process", unit, "status"]).await
 }
 
 pub async fn usage_cli(container: &str, unit: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("container-process-usage", target(container), SYSTEMD_ENV),
-        ["container", container, "process", unit, "usage"],
-    )
-    .await
+    crate::cli::get_bytes(["container", container, "process", unit, "usage"]).await
 }
 
 pub async fn logs_cli(
@@ -69,40 +49,26 @@ pub async fn logs_cli(
         .map(str::to_string)
         .collect();
     if let Some(level) = &query.level {
-        argv.push("--level".to_string());
-        argv.push(
-            match level {
-                LogLevel::Error => "error",
-                LogLevel::Warn => "warn",
-                LogLevel::Info => "info",
-                LogLevel::Unknown => "unknown",
-            }
-            .to_string(),
-        );
+        let level = match level {
+            LogLevel::Error => "error",
+            LogLevel::Warn => "warn",
+            LogLevel::Info => "info",
+            LogLevel::Unknown => "unknown",
+        };
+        argv.push(format!("--level={level}"));
     }
     if let Some(after) = query.after {
-        argv.push("--after".to_string());
-        argv.push(after.to_string());
+        argv.push(format!("--after={after}"));
     }
     if let Some(max) = query.max {
-        argv.push("--max".to_string());
-        argv.push(max.to_string());
+        argv.push(format!("--max={max}"));
     }
 
-    get(
-        get_plan("container-process-logs", target(container), SYSTEMD_ENV),
-        argv,
-    )
-    .await
+    crate::cli::get_bytes(argv).await
 }
 
 async fn action_cli(container: &str, unit: &str, action: &str) -> ResponseResult<String> {
-    let label = format!("container-process-{action}");
-    post(
-        post_plan(label, target(container), SYSTEMD_ENV, false),
-        None,
-        ["container", container, "process", unit, action],
-    )
+    post(None, ["container", container, "process", unit, action], Default::default())
     .await
 }
 

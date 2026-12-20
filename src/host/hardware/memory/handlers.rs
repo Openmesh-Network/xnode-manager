@@ -3,7 +3,7 @@ use std::str::FromStr;
 use actix_web::{Responder, get};
 
 use crate::{
-    cli::{EMPTY, Target, get, get_plan},
+    cli::get_bytes,
     common::{
         file::read_file,
         response::{ResponseError, ResponseResult, json_bytes, raw_response},
@@ -17,10 +17,7 @@ use super::models::Usage;
 // ---------------------------------------------------------------------------
 
 pub async fn usage_cli() -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("host-hardware-memory", Target::Host, EMPTY),
-        ["host", "hardware", "memory", "usage"],
-    )
+    get_bytes(["host", "hardware", "memory", "usage"])
     .await
 }
 

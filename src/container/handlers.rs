@@ -2,10 +2,7 @@ use actix_web::{Responder, get, post, web};
 use tokio::process::Command;
 
 use crate::{
-    cli::{
-        CONTAINER_CREATE_ENV, DATADIR_ENV, DATADIR_SYSTEMD_BTRFS, Target, get, get_plan, post,
-        post_plan,
-    },
+    cli::post,
     common::{
         btrfs::{quota, subvolume},
         command::execute_command_simple,
@@ -25,38 +22,16 @@ use crate::{
 // ---------------------------------------------------------------------------
 
 pub async fn list_cli() -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("container-list", Target::Host, DATADIR_ENV),
-        ["container"],
-    )
-    .await
+    crate::cli::get_bytes(["container"]).await
 }
 
 pub async fn create_cli(container: &str) -> ResponseResult<String> {
-    post(
-        post_plan(
-            "container-create",
-            Target::Host,
-            CONTAINER_CREATE_ENV,
-            false,
-        ),
-        None,
-        ["container", container, "create"],
-    )
+    post(crate::cli::body::Body::None, ["container", container, "create"], Default::default())
     .await
 }
 
 pub async fn remove_cli(container: &str) -> ResponseResult<String> {
-    post(
-        post_plan(
-            "container-remove",
-            Target::Host,
-            DATADIR_SYSTEMD_BTRFS,
-            false,
-        ),
-        None,
-        ["container", container, "remove"],
-    )
+    post(crate::cli::body::Body::None, ["container", container, "remove"], Default::default())
     .await
 }
 
@@ -122,7 +97,6 @@ pub async fn create(name: &str) -> ResponseResult<()> {
     command.args([
         "--pipe",
         "--quiet",
-        "--collect",
         "--property",
         "Type=oneshot",
         "--root-directory",

@@ -4,10 +4,7 @@ use actix_web::{Responder, get, post, web};
 use tokio::process::Command;
 
 use crate::{
-    cli::{
-        DATADIR_BTRFS, DATADIR_SYSTEMD_BTRFS, DATADIR_SYSTEMD_BTRFS_FIND, Target, get, get_plan,
-        post, post_plan,
-    },
+    cli::post,
     container::backup::cli::{BackupAction, BackupArgs},
     common::{
         btrfs::subvolume,
@@ -28,63 +25,29 @@ use crate::{
 // CLI endpoints
 // ---------------------------------------------------------------------------
 
-fn label(base: &str, container: &str, backup: Option<&str>) -> String {
-    if backup.is_some() {
-        format!("{base}-{container}")
-    } else {
-        base.to_string()
-    }
-}
-
 pub async fn list_cli(container: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan(label("container-backup-list", container, None), Target::Host, DATADIR_BTRFS),
-        ["container", container, "backup"],
-    )
-    .await
+    crate::cli::get_bytes(["container", container, "backup"]).await
 }
 
-async fn action_cli(
-    container: &str,
-    backup: &str,
-    action: &str,
-    envs: &'static [crate::cli::EnvKey],
-    body: bool,
-) -> ResponseResult<String> {
-    let base = format!("container-backup-{action}");
-    let plan = post_plan(label(&base, container, Some(backup)), Target::Host, envs, body);
+async fn action_cli(container: &str, backup: &str, action: &str) -> ResponseResult<String> {
     post(
-        plan,
-        None,
+        crate::cli::body::Body::None,
         ["container", container, "backup", backup, action],
+        Default::default(),
     )
     .await
 }
 
 pub async fn create_cli(container: &str, backup: &str) -> ResponseResult<String> {
-    action_cli(
-        container,
-        backup,
-        "create",
-        DATADIR_SYSTEMD_BTRFS,
-        false,
-    )
-    .await
+    action_cli(container, backup, "create").await
 }
 
 pub async fn restore_cli(container: &str, backup: &str) -> ResponseResult<String> {
-    action_cli(
-        container,
-        backup,
-        "restore",
-        DATADIR_SYSTEMD_BTRFS_FIND,
-        false,
-    )
-    .await
+    action_cli(container, backup, "restore").await
 }
 
 pub async fn remove_cli(container: &str, backup: &str) -> ResponseResult<String> {
-    action_cli(container, backup, "remove", DATADIR_BTRFS, false).await
+    action_cli(container, backup, "remove").await
 }
 
 // ---------------------------------------------------------------------------

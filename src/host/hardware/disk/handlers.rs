@@ -3,7 +3,7 @@ use std::path::Path;
 use actix_web::{Responder, get, web};
 
 use crate::{
-    cli::{BTRFS_ENV, Target, get, get_plan},
+    cli::get_bytes,
     host::hardware::cli::IdArgs,
     common::{
         btrfs::filesystem::show,
@@ -25,18 +25,12 @@ pub async fn list_cli(options: &DiskOptions) -> ResponseResult<Vec<u8>> {
         argv.push("--usage");
     }
 
-    get(
-        get_plan("host-hardware-disk", Target::Host, BTRFS_ENV),
-        argv,
-    )
+    get_bytes(argv)
     .await
 }
 
 pub async fn usage_cli(disk: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("host-hardware-disk", Target::Host, BTRFS_ENV),
-        ["host", "hardware", "disk", disk, "usage"],
-    )
+    get_bytes(["host", "hardware", "disk", disk, "usage"])
     .await
 }
 

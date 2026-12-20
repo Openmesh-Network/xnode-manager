@@ -17,7 +17,7 @@ use crate::common::{
     env::{datadir, xnode_manager as manager_prefix},
     file::{ReadFolderOptions, metadata, read_folder},
     process::execute,
-    response::{ResponseError, ResponseResult, TypedResponseError},
+    response::ResponseResult,
 };
 
 /// Manager executable as seen from inside a container or virtual machine.
