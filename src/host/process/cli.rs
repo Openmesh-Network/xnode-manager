@@ -14,6 +14,7 @@ pub struct ProcessArgs {
     #[arg(long)]
     pub usage: bool,
 
+    #[arg(allow_hyphen_values = true)]
     pub unit: Option<String>,
 
     #[command(subcommand)]

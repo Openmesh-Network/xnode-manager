@@ -1,7 +1,5 @@
 use actix_web::{dev::HttpServiceFactory, web};
 
-use crate::common::path::get_scoped_path;
-
 pub mod cli;
 pub mod config;
 pub mod file;
@@ -23,9 +21,4 @@ pub fn service() -> impl HttpServiceFactory {
             cfg.service(power::service());
             cfg.service(process::service());
         })
-}
-
-pub fn config_dir() -> std::path::PathBuf {
-    let scope = ["host"];
-    get_scoped_path(&scope, &["config"])
 }

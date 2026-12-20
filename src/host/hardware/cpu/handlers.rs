@@ -3,7 +3,7 @@ use std::str::FromStr;
 use actix_web::{Responder, get, web};
 
 use crate::{
-    cli::{EMPTY, Target, get, get_plan},
+    cli::get_bytes,
     host::hardware::cli::{IdAction, IdArgs},
     common::{
         file::{ReadFolderOptions, read_file, read_folder},
@@ -27,26 +27,17 @@ pub async fn list_cli(options: &CpuOptions) -> ResponseResult<Vec<u8>> {
         argv.push("--usage");
     }
 
-    get(
-        get_plan("host-hardware-cpu", Target::Host, EMPTY),
-        argv,
-    )
+    get_bytes(argv)
     .await
 }
 
 pub async fn info_cli(cpu: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("host-hardware-cpu", Target::Host, EMPTY),
-        ["host", "hardware", "cpu", cpu, "info"],
-    )
+    get_bytes(["host", "hardware", "cpu", cpu, "info"])
     .await
 }
 
 pub async fn usage_cli(cpu: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("host-hardware-cpu", Target::Host, EMPTY),
-        ["host", "hardware", "cpu", cpu, "usage"],
-    )
+    get_bytes(["host", "hardware", "cpu", cpu, "usage"])
     .await
 }
 

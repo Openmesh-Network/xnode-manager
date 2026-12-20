@@ -1,9 +1,7 @@
 use actix_web::{Responder, get, post, web};
 
 use crate::{
-    cli::{
-        DATADIR_ENV, DATADIR_SYSTEMD_BTRFS, Target, get, get_plan, post, post_plan,
-    },
+    cli::{get_bytes, post},
     host::permission::cli::{PermissionArgs, PermissionSetArgs},
     common::response::{ResponseError, ResponseResult, command_response, raw_response},
     host::permission::{
@@ -17,14 +15,7 @@ use crate::{
 // ---------------------------------------------------------------------------
 
 pub async fn get_cli(name: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan(
-            "host-permission-virtual-machine-get",
-            Target::Host,
-            DATADIR_ENV,
-        ),
-        ["host", "permission", "virtual-machine", name, "get"],
-    )
+    get_bytes(["host", "permission", "virtual-machine", name, "get"])
     .await
 }
 
@@ -38,24 +29,13 @@ pub async fn set_cli(
         .map(str::to_string)
         .collect();
     if let Some(detect_changes) = options.detect_changes {
-        argv.push("--detect-changes".to_string());
-        argv.push(detect_changes.to_string());
+        argv.push(format!("--detect-changes={detect_changes}"));
     }
     if let Some(allow_restart) = options.allow_restart {
-        argv.push("--allow-restart".to_string());
-        argv.push(allow_restart.to_string());
+        argv.push(format!("--allow-restart={allow_restart}"));
     }
 
-    post(
-        post_plan(
-            "host-permission-virtual-machine-set",
-            Target::Host,
-            DATADIR_SYSTEMD_BTRFS,
-            true,
-        ),
-        Some(body),
-        argv,
-    )
+    post(Some(body), argv, Default::default())
     .await
 }
 

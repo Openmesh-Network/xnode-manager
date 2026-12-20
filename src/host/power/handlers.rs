@@ -2,7 +2,7 @@ use actix_web::{Responder, post};
 use tokio::process::Command;
 
 use crate::{
-    cli::{SYSTEMD_ENV, Target, post as cli_post, post_plan},
+    cli::post as cli_post,
     host::power::cli::PowerCommand,
     common::{
         command::execute_command_simple,
@@ -12,20 +12,12 @@ use crate::{
 };
 
 pub async fn off_cli() -> ResponseResult<String> {
-    cli_post(
-        post_plan("host-power-off", Target::Host, SYSTEMD_ENV, false),
-        None,
-        ["host", "power", "off"],
-    )
+    cli_post(None, ["host", "power", "off"], Default::default())
     .await
 }
 
 pub async fn reboot_cli() -> ResponseResult<String> {
-    cli_post(
-        post_plan("host-power-reboot", Target::Host, SYSTEMD_ENV, false),
-        None,
-        ["host", "power", "reboot"],
-    )
+    cli_post(None, ["host", "power", "reboot"], Default::default())
     .await
 }
 

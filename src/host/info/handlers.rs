@@ -3,7 +3,7 @@ use std::path::Path;
 use actix_web::{Responder, get, web};
 
 use crate::{
-    cli::{DATADIR_NIX, Target, get, get_plan},
+    cli::get_bytes,
     host::info::cli::InfoCommand,
     common::{
         nix::{EvalQuery, FlakeQuery, eval, flake_metadata},
@@ -16,23 +16,27 @@ use crate::{
 // ---------------------------------------------------------------------------
 
 pub async fn flake_metadata_cli(flake: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("host-info-flake-metadata", Target::Host, DATADIR_NIX),
-        ["host", "info", "flake", "metadata", "--flake", flake],
-    )
+    get_bytes([
+            "host".to_string(),
+            "info".to_string(),
+            "flake".to_string(),
+            "metadata".to_string(),
+            format!("--flake={flake}"),
+        ])
     .await
 }
 
 pub async fn eval_cli(statement: &str, config: bool) -> ResponseResult<Vec<u8>> {
-    let mut argv = vec!["host", "info", "eval", "--statement", statement];
+    let mut argv: Vec<String> = ["host", "info", "eval"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    argv.push(format!("--statement={statement}"));
     if config {
-        argv.push("--config");
+        argv.push("--config".to_string());
     }
 
-    get(
-        get_plan("host-info-eval", Target::Host, DATADIR_NIX),
-        argv,
-    )
+    get_bytes(argv)
     .await
 }
 

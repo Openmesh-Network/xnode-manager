@@ -23,6 +23,7 @@ pub struct IdArgs {
     #[arg(long)]
     pub usage: bool,
 
+    #[arg(allow_hyphen_values = true)]
     pub id: Option<String>,
 
     #[command(subcommand)]

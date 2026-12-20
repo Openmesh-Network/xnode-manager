@@ -3,7 +3,6 @@ use std::path::Path;
 use actix_web::{Responder, get, web};
 
 use crate::{
-    cli::{DATADIR_NIX, Target, get, get_plan},
     container::info::cli::InfoCommand,
     common::{
         nix::{EvalQuery, FlakeQuery, eval, flake_metadata},
@@ -16,22 +15,14 @@ use crate::{
 // ---------------------------------------------------------------------------
 
 pub async fn flake_metadata_cli(container: &str, flake: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan(
-            "container-info-flake-metadata",
-            Target::Container(container.to_string()),
-            DATADIR_NIX,
-        ),
-        [
-            "container",
-            container,
-            "info",
-            "flake",
-            "metadata",
-            "--flake",
-            flake,
-        ],
-    )
+    crate::cli::get_bytes([
+            "container".to_string(),
+            container.to_string(),
+            "info".to_string(),
+            "flake".to_string(),
+            "metadata".to_string(),
+            format!("--flake={flake}"),
+        ])
     .await
 }
 
@@ -40,20 +31,16 @@ pub async fn eval_cli(
     statement: &str,
     config: bool,
 ) -> ResponseResult<Vec<u8>> {
-    let mut argv = vec!["container", container, "info", "eval", "--statement", statement];
+    let mut argv: Vec<String> = ["container", container, "info", "eval"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    argv.push(format!("--statement={statement}"));
     if config {
-        argv.push("--config");
+        argv.push("--config".to_string());
     }
 
-    get(
-        get_plan(
-            "container-info-eval",
-            Target::Container(container.to_string()),
-            DATADIR_NIX,
-        ),
-        argv,
-    )
-    .await
+    crate::cli::get_bytes(argv).await
 }
 
 // ---------------------------------------------------------------------------

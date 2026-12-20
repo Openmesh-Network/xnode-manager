@@ -3,7 +3,7 @@ use std::path::Path;
 use tokio::process::Command;
 
 use crate::{
-    host::permission::cli::{PermissionAction, PermissionArgs},
+    host::permission::cli::PermissionArgs,
     common::{
         btrfs::qgroup::limit,
         command::execute_command_simple,

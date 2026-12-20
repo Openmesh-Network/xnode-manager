@@ -1,15 +1,16 @@
-use std::path::Path;
+use std::{path::Path, pin::Pin};
 
 use futures::future::join_all;
-use tokio::process::Command;
+use tokio::{io::AsyncRead, process::Command};
 
 use crate::{
+    cli::body::Body,
     host::config::cli::{SecretAction, SecretArgs},
     common::{
-        command::execute_command_simple_machine,
+        command::{execute_command_simple_machine, execute_command_simple_machine_stream},
         env::systemd,
         file::{ReadFolderOptions, create_folder, read_folder},
-        response::{ResponseError, ResponseResult, TypedResponseError, json_bytes},
+        response::{ResponseBody, ResponseError, ResponseResult, TypedResponseError, json_body},
     },
 };
 
@@ -20,8 +21,8 @@ use super::{Secret, SecretOptions};
 pub async fn dispatch(
     args: &SecretArgs,
     config_dir: impl AsRef<Path>,
-    body: &[u8],
-) -> ResponseResult<Vec<u8>> {
+    body: Body,
+) -> ResponseResult<ResponseBody> {
     let base = config_dir
         .as_ref()
         .join("xnode-config")
@@ -32,13 +33,13 @@ pub async fn dispatch(
             let options = SecretOptions {
                 get: Some(args.get),
             };
-            json_bytes(&list(&base, &base, None::<String>, options).await?)
+            json_body(&list(&base, &base, None::<String>, options).await?)
         }
-        Some(SecretAction::Get { id }) => get(base.join(id), None::<String>).await,
+        Some(SecretAction::Get { id }) => Ok(ResponseBody::Bytes(get(base.join(id), None::<String>).await?)),
         Some(SecretAction::Set { id }) => {
             create_folder(&base).await?;
-            set(base.join(id), body, None::<String>).await?;
-            Ok(vec![])
+            set(base.join(id), body.into_reader()?, None::<String>).await?;
+            Ok(ResponseBody::empty())
         }
     }
 }
@@ -117,7 +118,7 @@ pub async fn get(
 
 pub async fn set(
     path: impl AsRef<Path>,
-    value: impl AsRef<[u8]>,
+    value: Pin<Box<dyn AsyncRead + Unpin>>,
     machine: Option<impl AsRef<str>>,
 ) -> ResponseResult<()> {
     let path = path.as_ref();
@@ -130,7 +131,7 @@ pub async fn set(
 
     let mut command = Command::new(format!("{}systemd-creds", systemd()));
     command.args(["encrypt", "-"]).arg(path);
-    execute_command_simple_machine(command, Some(value), machine)
+    execute_command_simple_machine_stream(command, Some(value), machine)
         .await
         .map(|_output| ())
         .map_err(|e| {

@@ -2,7 +2,7 @@ use clap::{Args, Subcommand};
 
 use crate::{
     cli::{
-        DATADIR_ENV, DATADIR_NIX, DATADIR_SYSTEMD, EMPTY, Kind, Plan, Target, get_plan, post_plan,
+        DATADIR_ENV, DATADIR_NIX, DATADIR_SYSTEMD, EMPTY, Kind, Plan, Target,
     },
     common::response::ResponseResult,
 };
@@ -21,6 +21,7 @@ pub enum ConfigCommand {
 #[derive(Args)]
 pub struct UpdateArgs {
     /// Inputs to update. Omit to update all.
+    #[arg(allow_hyphen_values = true)]
     pub inputs: Vec<String>,
 }
 
@@ -30,7 +31,7 @@ pub struct ConfigBuildArgs {}
 #[derive(Args)]
 pub struct ApplyArgs {
     /// now or next-boot.
-    #[arg(long)]
+    #[arg(long, allow_hyphen_values = true)]
     pub when: Option<String>,
 }
 
@@ -46,8 +47,14 @@ pub struct SecretArgs {
 
 #[derive(Subcommand)]
 pub enum SecretAction {
-    Get { id: String },
-    Set { id: String },
+    Get {
+        #[arg(allow_hyphen_values = true)]
+        id: String,
+    },
+    Set {
+        #[arg(allow_hyphen_values = true)]
+        id: String,
+    },
 }
 
 impl SecretArgs {

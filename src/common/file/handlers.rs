@@ -5,7 +5,7 @@ use std::{
 };
 
 use futures::future::join_all;
-use tokio::{fs, process::Command};
+use tokio::{fs, io::AsyncRead, process::Command};
 
 use crate::common::{
     btrfs::filesystem::du,
@@ -99,6 +99,20 @@ pub async fn copy(source: impl AsRef<Path>, destination: impl AsRef<Path>) -> Re
     }
 }
 
+pub async fn open_file(path: impl AsRef<Path>) -> ResponseResult<fs::File> {
+    let path = path.as_ref();
+    fs::File::open(path).await.map_err(|e| {
+        TypedResponseError::from_io(&e, path)
+            .map(ResponseError::typed)
+            .unwrap_or_else(|| {
+                ResponseError::new(format!(
+                    "Could not open file {path}: {e}",
+                    path = path.display()
+                ))
+            })
+    })
+}
+
 pub async fn read_file(path: impl AsRef<Path>) -> ResponseResult<Vec<u8>> {
     let path = path.as_ref();
 
@@ -114,13 +128,25 @@ pub async fn read_file(path: impl AsRef<Path>) -> ResponseResult<Vec<u8>> {
     })
 }
 
-pub async fn write_file(path: impl AsRef<Path>, content: impl AsRef<[u8]>) -> ResponseResult<()> {
+pub async fn write_file_stream<R>(path: impl AsRef<Path>, mut reader: R) -> ResponseResult<()>
+where
+    R: AsyncRead + Unpin,
+{
     let path = path.as_ref();
-
     if let Some(parent) = path.parent() {
         create_folder(parent).await?;
     }
-    fs::write(path, content).await.map_err(|e| {
+    let mut file = fs::File::create(path).await.map_err(|e| {
+        TypedResponseError::from_io(&e, path)
+            .map(ResponseError::typed)
+            .unwrap_or_else(|| {
+                ResponseError::new(format!(
+                    "Could not create file {path}: {e}",
+                    path = path.display()
+                ))
+            })
+    })?;
+    tokio::io::copy(&mut reader, &mut file).await.map_err(|e| {
         TypedResponseError::from_io(&e, path)
             .map(ResponseError::typed)
             .unwrap_or_else(|| {
@@ -129,7 +155,13 @@ pub async fn write_file(path: impl AsRef<Path>, content: impl AsRef<[u8]>) -> Re
                     path = path.display()
                 ))
             })
-    })
+    })?;
+    Ok(())
+}
+
+pub async fn write_file(path: impl AsRef<Path>, content: impl AsRef<[u8]>) -> ResponseResult<()> {
+    let cursor = std::io::Cursor::new(content.as_ref().to_vec());
+    write_file_stream(path, cursor).await
 }
 
 pub async fn remove_file(path: impl AsRef<Path>) -> ResponseResult<()> {

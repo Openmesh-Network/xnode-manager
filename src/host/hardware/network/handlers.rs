@@ -7,7 +7,7 @@ use actix_web::{Responder, get, web};
 use tokio::process::Command;
 
 use crate::{
-    cli::{SYSTEMD_ENV, Target, get, get_plan},
+    cli::get_bytes,
     host::hardware::cli::{IdAction, IdArgs},
     common::{
         command::execute_command_simple,
@@ -33,26 +33,17 @@ pub async fn list_cli(options: &NetworkOptions) -> ResponseResult<Vec<u8>> {
         argv.push("--usage");
     }
 
-    get(
-        get_plan("host-hardware-network", Target::Host, SYSTEMD_ENV),
-        argv,
-    )
+    get_bytes(argv)
     .await
 }
 
 pub async fn info_cli(network: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("host-hardware-network", Target::Host, SYSTEMD_ENV),
-        ["host", "hardware", "network", network, "info"],
-    )
+    get_bytes(["host", "hardware", "network", network, "info"])
     .await
 }
 
 pub async fn usage_cli(network: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("host-hardware-network", Target::Host, SYSTEMD_ENV),
-        ["host", "hardware", "network", network, "usage"],
-    )
+    get_bytes(["host", "hardware", "network", network, "usage"])
     .await
 }
 

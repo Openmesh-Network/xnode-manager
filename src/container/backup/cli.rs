@@ -1,12 +1,13 @@
 use clap::{Args, Subcommand};
 
 use crate::{
-    cli::{DATADIR_BTRFS, DATADIR_SYSTEMD_BTRFS, DATADIR_SYSTEMD_BTRFS_FIND, Kind, Plan, Target, get_plan, post_plan},
+    cli::{DATADIR_BTRFS, DATADIR_SYSTEMD_BTRFS, DATADIR_SYSTEMD_BTRFS_FIND, Plan, Target, get_plan, post_plan},
     common::response::ResponseResult,
 };
 
 #[derive(Args)]
 pub struct BackupArgs {
+    #[arg(allow_hyphen_values = true)]
     pub backup: Option<String>,
 
     #[command(subcommand)]

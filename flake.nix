@@ -39,7 +39,10 @@
                 cp -L "$library" "$out/lib/$(basename "$library")"
               done
 
-              patchelf --set-interpreter "\$ORIGIN/../lib/$loader" "$binary"
+              # Kernel loads the ELF interpreter literally (no $ORIGIN expansion),
+              # so use the fixed shared path visible on host and in containers.
+              patchelf --set-interpreter "/run/xnode-shared/xnode-manager-pkg/lib/$loader" "$binary"
+              # Dynamic linker supports $ORIGIN; keep libs relative to the binary.
               patchelf --set-rpath "\$ORIGIN/../lib" "$binary"
 
               for library in "$out/lib"/*; do
@@ -335,8 +338,12 @@
                 // {
                   systemd.tmpfiles.rules = [
                     "d /run/xnode-shared 0755 root root -"
-                    "L /run/xnode-shared/xnode-manager-pkg - - - - ${value}"
+                    "d /run/xnode-shared/xnode-manager-pkg 0755 root root -"
                   ];
+                  fileSystems."/run/xnode-shared/xnode-manager-pkg" = {
+                    device = "${value}";
+                    options = [ "bind" "ro" ];
+                  };
                 };
             };
 

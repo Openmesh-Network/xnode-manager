@@ -19,19 +19,19 @@ pub enum TransferBackupCommand {
 
 #[derive(clap::Args)]
 pub struct ReceiveArgs {
-    #[arg(long)]
+    #[arg(long, allow_hyphen_values = true)]
     pub compression: Option<String>,
 }
 
 #[derive(clap::Args)]
 pub struct SendArgs {
-    #[arg(long)]
+    #[arg(long, allow_hyphen_values = true)]
     pub send: Vec<String>,
-    #[arg(long)]
+    #[arg(long, allow_hyphen_values = true)]
     pub common: Vec<String>,
-    #[arg(long)]
+    #[arg(long, allow_hyphen_values = true)]
     pub receive: String,
-    #[arg(long)]
+    #[arg(long, allow_hyphen_values = true)]
     pub compression: Option<String>,
     #[arg(long)]
     pub compression_level: Option<i32>,

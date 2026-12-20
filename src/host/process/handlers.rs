@@ -1,7 +1,7 @@
 use actix_web::{Responder, get, post, web};
 
 use crate::{
-    cli::{SYSTEMD_ENV, Target, get, get_plan, post, post_plan},
+    cli::{get_bytes, post},
     host::process::cli::{ProcessAction, ProcessArgs},
     common::{
         process::{
@@ -29,34 +29,22 @@ pub async fn list_cli(options: &ProcessOptions) -> ResponseResult<Vec<u8>> {
         argv.push("--usage");
     }
 
-    get(
-        get_plan("host-process-list", Target::Host, SYSTEMD_ENV),
-        argv,
-    )
+    get_bytes(argv)
     .await
 }
 
 pub async fn info_cli(unit: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("host-process-info", Target::Host, SYSTEMD_ENV),
-        ["host", "process", unit, "info"],
-    )
+    get_bytes(["host", "process", unit, "info"])
     .await
 }
 
 pub async fn status_cli(unit: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("host-process-status", Target::Host, SYSTEMD_ENV),
-        ["host", "process", unit, "status"],
-    )
+    get_bytes(["host", "process", unit, "status"])
     .await
 }
 
 pub async fn usage_cli(unit: &str) -> ResponseResult<Vec<u8>> {
-    get(
-        get_plan("host-process-usage", Target::Host, SYSTEMD_ENV),
-        ["host", "process", unit, "usage"],
-    )
+    get_bytes(["host", "process", unit, "usage"])
     .await
 }
 
@@ -66,40 +54,27 @@ pub async fn logs_cli(unit: &str, query: &LogQuery) -> ResponseResult<Vec<u8>> {
         .map(str::to_string)
         .collect();
     if let Some(level) = &query.level {
-        argv.push("--level".to_string());
-        argv.push(
-            match level {
-                LogLevel::Error => "error",
-                LogLevel::Warn => "warn",
-                LogLevel::Info => "info",
-                LogLevel::Unknown => "unknown",
-            }
-            .to_string(),
-        );
+        let level = match level {
+            LogLevel::Error => "error",
+            LogLevel::Warn => "warn",
+            LogLevel::Info => "info",
+            LogLevel::Unknown => "unknown",
+        };
+        argv.push(format!("--level={level}"));
     }
     if let Some(after) = query.after {
-        argv.push("--after".to_string());
-        argv.push(after.to_string());
+        argv.push(format!("--after={after}"));
     }
     if let Some(max) = query.max {
-        argv.push("--max".to_string());
-        argv.push(max.to_string());
+        argv.push(format!("--max={max}"));
     }
 
-    get(
-        get_plan("host-process-logs", Target::Host, SYSTEMD_ENV),
-        argv,
-    )
+    get_bytes(argv)
     .await
 }
 
 async fn action_cli(unit: &str, action: &str) -> ResponseResult<String> {
-    let label = format!("host-process-{action}");
-    post(
-        post_plan(label, Target::Host, SYSTEMD_ENV, false),
-        None,
-        ["host", "process", unit, action],
-    )
+    post(None, ["host", "process", unit, action], Default::default())
     .await
 }
 

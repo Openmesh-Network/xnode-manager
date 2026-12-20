@@ -1,41 +1,67 @@
-use std::io::Write;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use tokio::io::AsyncReadExt;
+use futures::StreamExt;
+use tokio::io::AsyncWriteExt;
 
 use crate::{
     cli::{
         args::{Command, ScheduleArgs},
+        body::Body,
         plan::Kind,
         print_error,
     },
-    common::response::{ResponseError, ResponseResult},
+    common::response::{ResponseBody, ResponseError, ResponseResult},
 };
 
-pub async fn run(command: Command) -> i32 {
+pub async fn run(command: Command, schedule: ScheduleArgs) -> i32 {
     let plan = match plan_for_command(&command) {
         Ok(plan) => plan,
         Err(error) => return print_error(&error),
     };
 
-    let mut body = Vec::new();
-    if plan.body
-        && let Err(e) = tokio::io::stdin().read_to_end(&mut body).await
-    {
-        return print_error(&ResponseError::new(format!(
-            "Could not read stdin for {label}: {e}",
-            label = plan.label
-        )));
+    if let Some(value) = &schedule.after_timestamp {
+        if let Err(error) = sleep_until(value).await {
+            return print_error(&error);
+        }
     }
 
-    let result = dispatch_command(&command, &body).await;
+    let body = if plan.body {
+        Body::Stream(Box::pin(tokio::io::stdin()))
+    } else {
+        Body::None
+    };
+
+    let result = dispatch_command(&command, body).await;
 
     match plan.kind {
         Kind::Get => match result {
             Ok(payload) => {
-                let mut stdout = std::io::stdout();
-                let _ = stdout.write_all(b"{\"ok\":true}\n");
-                let _ = stdout.write_all(&payload);
-                let _ = stdout.flush();
+                let mut stdout = tokio::io::stdout();
+                if let Err(e) = stdout.write_all(b"{\"ok\":true}\n").await {
+                    return print_error(&ResponseError::new(format!("Could not write stdout: {e}")));
+                }
+                match payload {
+                    ResponseBody::Bytes(bytes) => {
+                        if let Err(e) = stdout.write_all(&bytes).await {
+                            return print_error(&ResponseError::new(format!("Could not write stdout: {e}")));
+                        }
+                    }
+                    ResponseBody::Stream(mut stream) => {
+                        while let Some(chunk) = stream.next().await {
+                            match chunk {
+                                Ok(bytes) => {
+                                    if let Err(e) = stdout.write_all(&bytes).await {
+                                        return print_error(&ResponseError::new(format!("Could not write stdout: {e}")));
+                                    }
+                                }
+                                Err(e) => {
+                                    return print_error(&ResponseError::new(format!("Could not read command output: {e}")));
+                                }
+                            }
+                        }
+                    }
+                }
+                let _ = stdout.flush().await;
                 0
             }
             Err(error) => {
@@ -51,6 +77,30 @@ pub async fn run(command: Command) -> i32 {
     }
 }
 
+fn parse_timestamp(value: &str) -> ResponseResult<u64> {
+    let raw = value.strip_prefix('@').ok_or_else(|| {
+        ResponseError::new("--after-timestamp must use systemd @<epoch> format.")
+    })?;
+
+    raw.parse::<u64>().map_err(|e| {
+        ResponseError::new(format!(
+            "Could not parse --after-timestamp {value} as @<epoch>: {e}"
+        ))
+    })
+}
+
+async fn sleep_until(value: &str) -> ResponseResult<()> {
+    let seconds = parse_timestamp(value)?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_secs();
+    if seconds > now {
+        tokio::time::sleep(Duration::from_secs(seconds - now)).await;
+    }
+    Ok(())
+}
+
 fn plan_for_command(command: &Command) -> ResponseResult<crate::cli::Plan> {
     match command {
         Command::Host(host) => host.plan(),
@@ -58,7 +108,7 @@ fn plan_for_command(command: &Command) -> ResponseResult<crate::cli::Plan> {
     }
 }
 
-async fn dispatch_command(command: &Command, body: &[u8]) -> ResponseResult<Vec<u8>> {
+async fn dispatch_command(command: &Command, body: Body) -> ResponseResult<ResponseBody> {
     match command {
         Command::Host(host) => host.dispatch(body).await,
         Command::Container(root) => root.dispatch(body).await,
