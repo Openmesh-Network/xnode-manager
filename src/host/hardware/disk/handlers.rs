@@ -4,13 +4,13 @@ use actix_web::{Responder, get, web};
 
 use crate::{
     cli::get_bytes,
-    host::hardware::cli::IdArgs,
     common::{
         btrfs::filesystem::show,
-        file::{ReadFolderOptions, read_file, read_link, read_folder},
+        file::{ReadFolderOptions, read_file, read_folder, read_link},
         response::{ResponseError, ResponseResult, json_bytes, raw_response},
         string::escaped_utf8_from_bytes,
     },
+    host::hardware::cli::IdArgs,
 };
 
 use super::models::{Disk, DiskOptions, Usage};
@@ -25,13 +25,11 @@ pub async fn list_cli(options: &DiskOptions) -> ResponseResult<Vec<u8>> {
         argv.push("--usage");
     }
 
-    get_bytes(argv)
-    .await
+    get_bytes(argv).await
 }
 
 pub async fn usage_cli(disk: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "hardware", "disk", disk, "usage"])
-    .await
+    get_bytes(["host", "hardware", "disk", disk, "usage"]).await
 }
 
 // ---------------------------------------------------------------------------

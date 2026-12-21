@@ -18,6 +18,11 @@ impl PowerCommand {
             PowerCommand::Reboot => "reboot",
         };
 
-        Ok(post_plan(format!("host-power-{label}"), Target::Host, SYSTEMD_ENV, false))
+        Ok(post_plan(
+            format!("host-power-{label}"),
+            Target::Host,
+            SYSTEMD_ENV,
+            false,
+        ))
     }
 }

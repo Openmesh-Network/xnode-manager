@@ -6,7 +6,6 @@ use tokio_util::io::StreamReader;
 
 use crate::{
     cli::{args::ScheduleArgs, body::Body, get, post as cli_post, schedule_from_after},
-    host::config::cli::{ApplyArgs, ConfigCommand, UpdateArgs},
     common::{
         command::CommandAfter,
         file::{open_file, write_file_stream},
@@ -14,6 +13,7 @@ use crate::{
         response::{ResponseBody, ResponseResult, command_response, raw_body_response},
         secret,
     },
+    host::config::cli::{ApplyArgs, ConfigCommand, UpdateArgs},
 };
 
 // ---------------------------------------------------------------------------
@@ -33,7 +33,10 @@ pub async fn version_cli() -> ResponseResult<ResponseBody> {
 }
 
 pub async fn update_cli(args: &UpdateArgs, after: Option<CommandAfter>) -> ResponseResult<String> {
-    let mut argv: Vec<String> = ["host", "config", "update"].into_iter().map(str::to_string).collect();
+    let mut argv: Vec<String> = ["host", "config", "update"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
     if !args.inputs.is_empty() {
         argv.push("--".to_string());
         argv.extend(args.inputs.iter().cloned());
@@ -42,27 +45,59 @@ pub async fn update_cli(args: &UpdateArgs, after: Option<CommandAfter>) -> Respo
 }
 
 pub async fn build_cli(after: Option<CommandAfter>) -> ResponseResult<String> {
-    cli_post(Body::None, ["host", "config", "build"], schedule_from_after(after)).await
+    cli_post(
+        Body::None,
+        ["host", "config", "build"],
+        schedule_from_after(after),
+    )
+    .await
 }
 
 pub async fn apply_cli(args: &ApplyArgs, after: Option<CommandAfter>) -> ResponseResult<String> {
-    let mut argv: Vec<String> = ["host", "config", "apply"].into_iter().map(str::to_string).collect();
-    if let Some(when) = &args.when { argv.push(format!("--when={when}")); }
+    let mut argv: Vec<String> = ["host", "config", "apply"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    if let Some(when) = &args.when {
+        argv.push(format!("--when={when}"));
+    }
     cli_post(Body::None, argv, schedule_from_after(after)).await
 }
 
 pub async fn secret_list_cli(get_values: bool) -> ResponseResult<ResponseBody> {
     let mut argv = vec!["host", "config", "secret"];
-    if get_values { argv.push("--get"); }
+    if get_values {
+        argv.push("--get");
+    }
     get(argv).await
 }
 
 pub async fn secret_get_cli(secret: &str) -> ResponseResult<ResponseBody> {
-    get(["host".to_string(), "config".to_string(), "secret".to_string(), "get".to_string(), "--".to_string(), secret.to_string()]).await
+    get([
+        "host".to_string(),
+        "config".to_string(),
+        "secret".to_string(),
+        "get".to_string(),
+        "--".to_string(),
+        secret.to_string(),
+    ])
+    .await
 }
 
 pub async fn secret_set_cli(secret: &str, body: Body) -> ResponseResult<String> {
-    cli_post(body, ["host".to_string(), "config".to_string(), "secret".to_string(), "set".to_string(), "--".to_string(), secret.to_string()], ScheduleArgs::default()).await
+    cli_post(
+        body,
+        [
+            "host".to_string(),
+            "config".to_string(),
+            "secret".to_string(),
+            "set".to_string(),
+            "--".to_string(),
+            secret.to_string(),
+        ],
+        ScheduleArgs::default(),
+    )
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -76,8 +111,12 @@ async fn get_endpoint() -> ResponseResult<impl Responder> {
 
 #[post("/set")]
 async fn set_endpoint(payload: web::Payload) -> ResponseResult<impl Responder> {
-    let stream = payload.map(|chunk| chunk.map_err(|e| std::io::Error::other(format!("Could not read request body: {e}"))));
-    set_cli(Body::Stream(Box::pin(StreamReader::new(stream)))).await.map(command_response)
+    let stream = payload.map(|chunk| {
+        chunk.map_err(|e| std::io::Error::other(format!("Could not read request body: {e}")))
+    });
+    set_cli(Body::Stream(Box::pin(StreamReader::new(stream))))
+        .await
+        .map(command_response)
 }
 
 #[get("/version")]
@@ -91,13 +130,21 @@ async fn update_endpoint(
     options: web::Json<crate::common::command::CommandOptions>,
 ) -> ResponseResult<impl Responder> {
     let data = data.into_inner();
-    let args = UpdateArgs { inputs: data.inputs };
-    update_cli(&args, options.into_inner().after).await.map(command_response)
+    let args = UpdateArgs {
+        inputs: data.inputs,
+    };
+    update_cli(&args, options.into_inner().after)
+        .await
+        .map(command_response)
 }
 
 #[post("/build")]
-async fn build_endpoint(options: web::Json<crate::common::command::CommandOptions>) -> ResponseResult<impl Responder> {
-    build_cli(options.into_inner().after).await.map(command_response)
+async fn build_endpoint(
+    options: web::Json<crate::common::command::CommandOptions>,
+) -> ResponseResult<impl Responder> {
+    build_cli(options.into_inner().after)
+        .await
+        .map(command_response)
 }
 
 #[post("/apply")]
@@ -110,7 +157,9 @@ async fn apply_endpoint(
         Some(ApplyWhen::Now) | None => None,
     };
     let args = ApplyArgs { when };
-    apply_cli(&args, options.into_inner().after).await.map(command_response)
+    apply_cli(&args, options.into_inner().after)
+        .await
+        .map(command_response)
 }
 
 // ---------------------------------------------------------------------------
@@ -125,7 +174,9 @@ pub async fn dispatch(
     body: Body,
 ) -> ResponseResult<ResponseBody> {
     match command {
-        ConfigCommand::Get => Ok(ResponseBody::from_reader(open_file(config_dir.join("flake.nix")).await?)),
+        ConfigCommand::Get => Ok(ResponseBody::from_reader(
+            open_file(config_dir.join("flake.nix")).await?,
+        )),
         ConfigCommand::Set => {
             let reader = body.into_reader()?;
             write_file_stream(config_dir.join("flake.nix"), reader).await?;
@@ -143,7 +194,9 @@ pub async fn dispatch(
 
             Ok(ResponseBody::empty())
         }
-        ConfigCommand::Version => Ok(ResponseBody::from_reader(open_file(config_dir.join("flake.lock")).await?)),
+        ConfigCommand::Version => Ok(ResponseBody::from_reader(
+            open_file(config_dir.join("flake.lock")).await?,
+        )),
         ConfigCommand::Update(args) => {
             update(&args.inputs, config_dir).await?;
             Ok(ResponseBody::empty())

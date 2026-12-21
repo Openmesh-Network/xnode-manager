@@ -3,7 +3,6 @@ use std::path::Path;
 use tokio::process::Command;
 
 use crate::{
-    host::permission::cli::PermissionArgs,
     common::{
         btrfs::qgroup::limit,
         command::execute_command_simple,
@@ -14,16 +13,13 @@ use crate::{
         response::{ResponseError, ResponseResult, TypedResponseError, json_bytes},
         string::escaped_utf8_from_bytes,
     },
+    host::permission::cli::PermissionArgs,
 };
 
 use super::models::{Permission, ProcessPermission};
 
 /// Execute a host permission command in the manager process.
-pub async fn dispatch(
-    kind: &str,
-    args: &PermissionArgs,
-    body: &[u8],
-) -> ResponseResult<Vec<u8>> {
+pub async fn dispatch(kind: &str, args: &PermissionArgs, body: &[u8]) -> ResponseResult<Vec<u8>> {
     match &args.action {
         crate::host::permission::cli::PermissionAction::Get => {
             json_bytes(&get_permission(kind, &args.name).await?)

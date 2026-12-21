@@ -4,12 +4,12 @@ use actix_web::{Responder, get, web};
 
 use crate::{
     cli::get_bytes,
-    host::hardware::cli::{IdAction, IdArgs},
     common::{
         file::{ReadFolderOptions, read_file, read_folder},
         response::{ResponseError, ResponseResult, json_bytes, raw_response},
         string::escaped_utf8_from_bytes,
     },
+    host::hardware::cli::{IdAction, IdArgs},
 };
 
 use super::models::{Cpu, CpuOptions, Info, Usage};
@@ -27,18 +27,15 @@ pub async fn list_cli(options: &CpuOptions) -> ResponseResult<Vec<u8>> {
         argv.push("--usage");
     }
 
-    get_bytes(argv)
-    .await
+    get_bytes(argv).await
 }
 
 pub async fn info_cli(cpu: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "hardware", "cpu", cpu, "info"])
-    .await
+    get_bytes(["host", "hardware", "cpu", cpu, "info"]).await
 }
 
 pub async fn usage_cli(cpu: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "hardware", "cpu", cpu, "usage"])
-    .await
+    get_bytes(["host", "hardware", "cpu", cpu, "usage"]).await
 }
 
 // ---------------------------------------------------------------------------
@@ -97,19 +94,19 @@ pub async fn dispatch(args: &IdArgs) -> ResponseResult<Vec<u8>> {
 
             json_bytes(&cpus)
         }
-        None => json_bytes(&Some(
-            info(args.id.as_deref().unwrap_or_default()).await?,
-        )),
+        None => json_bytes(&Some(info(args.id.as_deref().unwrap_or_default()).await?)),
         Some(IdAction::Info) => {
-            let id = args.id.as_deref().ok_or_else(|| {
-                ResponseError::new("A CPU id is required for info.")
-            })?;
+            let id = args
+                .id
+                .as_deref()
+                .ok_or_else(|| ResponseError::new("A CPU id is required for info."))?;
             json_bytes(&info(id).await?)
         }
         Some(IdAction::Usage) => {
-            let id = args.id.as_deref().ok_or_else(|| {
-                ResponseError::new("A CPU id is required for usage.")
-            })?;
+            let id = args
+                .id
+                .as_deref()
+                .ok_or_else(|| ResponseError::new("A CPU id is required for usage."))?;
             json_bytes(&usage(id).await?)
         }
     }

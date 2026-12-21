@@ -111,10 +111,7 @@ pub fn add_env<'a>(
 }
 
 /// Build `ExecStartPre` commands that wait for dependency units to finish.
-pub fn gate_commands(
-    after_unit: &[String],
-    after_unit_success: &[String],
-) -> Vec<String> {
+pub fn gate_commands(after_unit: &[String], after_unit_success: &[String]) -> Vec<String> {
     if after_unit.is_empty() && after_unit_success.is_empty() {
         return Vec::new();
     }

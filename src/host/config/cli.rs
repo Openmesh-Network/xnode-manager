@@ -1,9 +1,7 @@
 use clap::{Args, Subcommand};
 
 use crate::{
-    cli::{
-        DATADIR_ENV, DATADIR_NIX, DATADIR_SYSTEMD, EMPTY, Kind, Plan, Target,
-    },
+    cli::{DATADIR_ENV, DATADIR_NIX, DATADIR_SYSTEMD, EMPTY, Kind, Plan, Target},
     common::response::ResponseResult,
 };
 
@@ -90,19 +88,31 @@ impl ConfigCommand {
             ),
             ConfigCommand::Update(_) => (
                 Kind::Post,
-                if is_host { DATADIR_NIX } else { crate::cli::NIX_ENV },
+                if is_host {
+                    DATADIR_NIX
+                } else {
+                    crate::cli::NIX_ENV
+                },
                 "update",
                 false,
             ),
             ConfigCommand::Build(_) => (
                 Kind::Post,
-                if is_host { DATADIR_NIX } else { crate::cli::NIX_ENV },
+                if is_host {
+                    DATADIR_NIX
+                } else {
+                    crate::cli::NIX_ENV
+                },
                 "build",
                 false,
             ),
             ConfigCommand::Apply(_) => (
                 Kind::Post,
-                if is_host { DATADIR_NIX } else { crate::cli::NIX_ENV },
+                if is_host {
+                    DATADIR_NIX
+                } else {
+                    crate::cli::NIX_ENV
+                },
                 "apply",
                 false,
             ),

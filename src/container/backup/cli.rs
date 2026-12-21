@@ -1,7 +1,10 @@
 use clap::{Args, Subcommand};
 
 use crate::{
-    cli::{DATADIR_BTRFS, DATADIR_SYSTEMD_BTRFS, DATADIR_SYSTEMD_BTRFS_FIND, Plan, Target, get_plan, post_plan},
+    cli::{
+        DATADIR_BTRFS, DATADIR_SYSTEMD_BTRFS, DATADIR_SYSTEMD_BTRFS_FIND, Plan, Target, get_plan,
+        post_plan,
+    },
     common::response::ResponseResult,
 };
 
@@ -24,7 +27,11 @@ pub enum BackupAction {
 impl BackupArgs {
     pub fn plan(&self, name: &str) -> ResponseResult<Plan> {
         match &self.action {
-            None => Ok(get_plan("container-backup-list", Target::Host, DATADIR_BTRFS)),
+            None => Ok(get_plan(
+                "container-backup-list",
+                Target::Host,
+                DATADIR_BTRFS,
+            )),
             Some(BackupAction::Create) => Ok(post_plan(
                 "container-backup-create",
                 Target::Host,

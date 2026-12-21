@@ -2,9 +2,12 @@ use actix_web::{Responder, get, post, web};
 
 use crate::{
     cli::{get_bytes, post},
-    host::permission::cli::{PermissionArgs, PermissionSetArgs},
     common::response::{ResponseError, ResponseResult, command_response, raw_response},
-    host::permission::{handlers::dispatch as permission_dispatch, models::{Permission, SetQuery}},
+    host::permission::cli::{PermissionArgs, PermissionSetArgs},
+    host::permission::{
+        handlers::dispatch as permission_dispatch,
+        models::{Permission, SetQuery},
+    },
 };
 
 // ---------------------------------------------------------------------------
@@ -12,8 +15,7 @@ use crate::{
 // ---------------------------------------------------------------------------
 
 pub async fn get_cli(name: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "permission", "container", name, "get"])
-    .await
+    get_bytes(["host", "permission", "container", name, "get"]).await
 }
 
 pub async fn set_cli(
@@ -32,8 +34,7 @@ pub async fn set_cli(
         argv.push(format!("--allow-restart={allow_restart}"));
     }
 
-    post(Some(body), argv, Default::default())
-    .await
+    post(Some(body), argv, Default::default()).await
 }
 
 // ---------------------------------------------------------------------------
@@ -57,8 +58,8 @@ async fn set_endpoint(
         detect_changes: query.detect_changes,
         allow_restart: query.allow_restart,
     };
-    let body = serde_json::to_vec(&data.into_inner())
-        .map_err(|e| ResponseError::new(e.to_string()))?;
+    let body =
+        serde_json::to_vec(&data.into_inner()).map_err(|e| ResponseError::new(e.to_string()))?;
 
     set_cli(&name, &options, body).await.map(command_response)
 }

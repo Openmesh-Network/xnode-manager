@@ -5,13 +5,13 @@ use tokio::{io::AsyncRead, process::Command};
 
 use crate::{
     cli::body::Body,
-    host::config::cli::{SecretAction, SecretArgs},
     common::{
         command::{execute_command_simple_machine, execute_command_simple_machine_stream},
         env::systemd,
         file::{ReadFolderOptions, create_folder, read_folder},
         response::{ResponseBody, ResponseError, ResponseResult, TypedResponseError, json_body},
     },
+    host::config::cli::{SecretAction, SecretArgs},
 };
 
 use super::{Secret, SecretOptions};
@@ -23,10 +23,7 @@ pub async fn dispatch(
     config_dir: impl AsRef<Path>,
     body: Body,
 ) -> ResponseResult<ResponseBody> {
-    let base = config_dir
-        .as_ref()
-        .join("xnode-config")
-        .join("secret");
+    let base = config_dir.as_ref().join("xnode-config").join("secret");
 
     match &args.action {
         None => {
@@ -35,7 +32,9 @@ pub async fn dispatch(
             };
             json_body(&list(&base, &base, None::<String>, options).await?)
         }
-        Some(SecretAction::Get { id }) => Ok(ResponseBody::Bytes(get(base.join(id), None::<String>).await?)),
+        Some(SecretAction::Get { id }) => Ok(ResponseBody::Bytes(
+            get(base.join(id), None::<String>).await?,
+        )),
         Some(SecretAction::Set { id }) => {
             create_folder(&base).await?;
             set(base.join(id), body.into_reader()?, None::<String>).await?;

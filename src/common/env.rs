@@ -56,9 +56,8 @@ pub struct BuildBase {
     pub container: String,
 }
 pub fn build_base() -> ResponseResult<BuildBase> {
-    let build_base = env_var("BUILD_BASE").ok_or_else(|| {
-        ResponseError::new("BUILD_BASE is not set.")
-    })?;
+    let build_base =
+        env_var("BUILD_BASE").ok_or_else(|| ResponseError::new("BUILD_BASE is not set."))?;
 
     serde_json::from_str(&build_base)
         .map_err(|e| ResponseError::new(format!("Invalid BUILD_BASE specified: {e}")))

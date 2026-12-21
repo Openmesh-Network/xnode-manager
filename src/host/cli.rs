@@ -35,21 +35,36 @@ impl Command {
         }
     }
 
-    pub async fn dispatch(&self, body: crate::cli::body::Body) -> ResponseResult<crate::common::response::ResponseBody> {
+    pub async fn dispatch(
+        &self,
+        body: crate::cli::body::Body,
+    ) -> ResponseResult<crate::common::response::ResponseBody> {
         let config_dir = crate::host::handlers::config_dir();
         let result_link = crate::common::path::get_scoped_path(&["host"], &["new-result"]);
 
         match self {
             Command::Config(config) => {
-                crate::host::config::handlers::dispatch(config, &config_dir, &result_link, None, body)
-                    .await
+                crate::host::config::handlers::dispatch(
+                    config,
+                    &config_dir,
+                    &result_link,
+                    None,
+                    body,
+                )
+                .await
             }
             Command::File(file) => crate::host::file::handlers::dispatch(file, body).await,
             Command::Hardware(hardware) => hardware.dispatch().await.map(Into::into),
-            Command::Info(info) => crate::host::info::handlers::dispatch(info, &config_dir).await.map(Into::into),
+            Command::Info(info) => crate::host::info::handlers::dispatch(info, &config_dir)
+                .await
+                .map(Into::into),
             Command::Permission(permission) => permission.dispatch(body).await,
-            Command::Power(power) => crate::host::power::handlers::dispatch(power).await.map(Into::into),
-            Command::Process(process) => crate::host::process::handlers::dispatch(process).await.map(Into::into),
+            Command::Power(power) => crate::host::power::handlers::dispatch(power)
+                .await
+                .map(Into::into),
+            Command::Process(process) => crate::host::process::handlers::dispatch(process)
+                .await
+                .map(Into::into),
         }
     }
 }

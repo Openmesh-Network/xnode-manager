@@ -29,9 +29,8 @@ use crate::{
     container,
 };
 
-type ChildWait = futures::future::Shared<
-    Pin<Box<dyn futures::Future<Output = Result<bool, String>> + Send>>,
->;
+type ChildWait =
+    futures::future::Shared<Pin<Box<dyn futures::Future<Output = Result<bool, String>> + Send>>>;
 
 struct ChildPayload {
     inner: Pin<Box<dyn AsyncRead + Send + Unpin>>,
@@ -90,13 +89,17 @@ fn plan_from_argv(argv: &[OsString]) -> ResponseResult<Plan> {
     plan_for_command(&cli.command)
 }
 
-pub async fn get(argv: impl IntoIterator<Item = impl Into<OsString>>) -> ResponseResult<ResponseBody> {
+pub async fn get(
+    argv: impl IntoIterator<Item = impl Into<OsString>>,
+) -> ResponseResult<ResponseBody> {
     let argv: Vec<OsString> = argv.into_iter().map(Into::into).collect();
     let plan = plan_from_argv(&argv)?;
     get_payload(&plan, &argv).await
 }
 
-pub async fn get_bytes(argv: impl IntoIterator<Item = impl Into<OsString>>) -> ResponseResult<Vec<u8>> {
+pub async fn get_bytes(
+    argv: impl IntoIterator<Item = impl Into<OsString>>,
+) -> ResponseResult<Vec<u8>> {
     let body = get(argv).await?;
     match body {
         ResponseBody::Bytes(bytes) => Ok(bytes),
@@ -104,7 +107,9 @@ pub async fn get_bytes(argv: impl IntoIterator<Item = impl Into<OsString>>) -> R
             use futures::StreamExt;
             let mut out = Vec::new();
             while let Some(chunk) = stream.next().await {
-                out.extend_from_slice(&chunk.map_err(|e| ResponseError::new(format!("Could not read command output: {e}")))?);
+                out.extend_from_slice(&chunk.map_err(|e| {
+                    ResponseError::new(format!("Could not read command output: {e}"))
+                })?);
             }
             Ok(out)
         }
@@ -134,7 +139,11 @@ fn unique_id() -> String {
 
 fn host_manager() -> PathBuf {
     let shared = PathBuf::from(format!("{}xnode-manager", xnode_manager()));
-    if shared.exists() { shared } else { std::env::current_exe().unwrap_or(shared) }
+    if shared.exists() {
+        shared
+    } else {
+        std::env::current_exe().unwrap_or(shared)
+    }
 }
 
 fn runner_path(target: &Target) -> PathBuf {
@@ -200,9 +209,9 @@ async fn get_payload(plan: &Plan, argv: &[OsString]) -> ResponseResult<ResponseB
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    let mut child = command.spawn().map_err(|e| {
-        ResponseError::new(format!("Could not start systemd-run: {e}"))
-    })?;
+    let mut child = command
+        .spawn()
+        .map_err(|e| ResponseError::new(format!("Could not start systemd-run: {e}")))?;
 
     let stdout = child
         .stdout
@@ -212,9 +221,10 @@ async fn get_payload(plan: &Plan, argv: &[OsString]) -> ResponseResult<ResponseB
 
     let mut reader = BufReader::new(stdout);
     let mut envelope = String::new();
-    let read = reader.read_line(&mut envelope).await.map_err(|e| {
-        ResponseError::new(format!("Could not read response envelope: {e}"))
-    })?;
+    let read = reader
+        .read_line(&mut envelope)
+        .await
+        .map_err(|e| ResponseError::new(format!("Could not read response envelope: {e}")))?;
 
     if read == 0 {
         let mut err = String::new();
@@ -290,7 +300,9 @@ async fn wrap_get(plan: Plan, argv: Vec<OsString>) -> i32 {
             match body {
                 ResponseBody::Bytes(bytes) => {
                     if let Err(e) = stdout.write_all(&bytes).await {
-                        return print_error(&ResponseError::new(format!("Could not write stdout: {e}")));
+                        return print_error(&ResponseError::new(format!(
+                            "Could not write stdout: {e}"
+                        )));
                     }
                 }
                 ResponseBody::Stream(mut stream) => {
@@ -299,11 +311,15 @@ async fn wrap_get(plan: Plan, argv: Vec<OsString>) -> i32 {
                         match chunk {
                             Ok(bytes) => {
                                 if let Err(e) = stdout.write_all(&bytes).await {
-                                    return print_error(&ResponseError::new(format!("Could not write stdout: {e}")));
+                                    return print_error(&ResponseError::new(format!(
+                                        "Could not write stdout: {e}"
+                                    )));
                                 }
                             }
                             Err(e) => {
-                                return print_error(&ResponseError::new(format!("Could not read command output: {e}")));
+                                return print_error(&ResponseError::new(format!(
+                                    "Could not read command output: {e}"
+                                )));
                             }
                         }
                     }
@@ -359,7 +375,8 @@ async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = tokio::fs::set_permissions(&stdin_dir, std::fs::Permissions::from_mode(0o700)).await;
+            let _ = tokio::fs::set_permissions(&stdin_dir, std::fs::Permissions::from_mode(0o700))
+                .await;
         }
 
         let path = stdin_dir.join(&id);
@@ -378,21 +395,32 @@ async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult
 
         match body {
             Body::None => {
-                return Err(ResponseError::new(format!("Missing request body for {unit}.")));
+                return Err(ResponseError::new(format!(
+                    "Missing request body for {unit}."
+                )));
             }
             Body::Bytes(content) => {
                 file.write_all(&content).await.map_err(|e| {
-                    ResponseError::new(format!("Could not write stdin spool {path}: {e}", path = path.display()))
+                    ResponseError::new(format!(
+                        "Could not write stdin spool {path}: {e}",
+                        path = path.display()
+                    ))
                 })?;
             }
             Body::Stream(mut reader) => {
                 tokio::io::copy(&mut reader, &mut file).await.map_err(|e| {
-                    ResponseError::new(format!("Could not write stdin spool {path}: {e}", path = path.display()))
+                    ResponseError::new(format!(
+                        "Could not write stdin spool {path}: {e}",
+                        path = path.display()
+                    ))
                 })?;
             }
         }
         file.flush().await.map_err(|e| {
-            ResponseError::new(format!("Could not flush stdin spool {path}: {e}", path = path.display()))
+            ResponseError::new(format!(
+                "Could not flush stdin spool {path}: {e}",
+                path = path.display()
+            ))
         })?;
         drop(file);
         #[cfg(unix)]
@@ -403,9 +431,27 @@ async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult
 
         let rm = format!("{}rm", coreutils());
         command.arg(format!("--property=StandardInput=file:{}", path.display()));
-        command.arg(format!("--property=ExecStartPost={rm} -f {}", path.display()));
-        command.arg(format!("--property=ExecStopPost={rm} -f {}", path.display()));
+        command.arg(format!(
+            "--property=ExecStartPost={rm} -f {}",
+            path.display()
+        ));
+        command.arg(format!(
+            "--property=ExecStopPost={rm} -f {}",
+            path.display()
+        ));
         stdin_path = Some(path);
+    }
+
+    let mut runner_argv = argv.to_vec();
+    if let Some(after_timestamp) = &plan.after_timestamp {
+        if !runner_argv
+            .iter()
+            .any(|arg| arg.to_string_lossy().starts_with("--after-timestamp="))
+        {
+            runner_argv.push(OsString::from(format!(
+                "--after-timestamp={after_timestamp}"
+            )));
+        }
     }
 
     match &plan.target {
@@ -418,7 +464,7 @@ async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult
                 .arg("--")
                 .arg(runner_path(&plan.target))
                 .arg("--runner")
-                .args(argv);
+                .args(runner_argv);
         }
         Target::Container(name) => {
             command
@@ -439,7 +485,7 @@ async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult
                 .arg("--")
                 .arg(container::manager_path())
                 .arg("--runner")
-                .args(argv);
+                .args(runner_argv);
         }
     }
 
@@ -448,9 +494,10 @@ async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    let output = command.output().await.map_err(|e| {
-        ResponseError::new(format!("Could not start systemd-run for {unit}: {e}"))
-    })?;
+    let output = command
+        .output()
+        .await
+        .map_err(|e| ResponseError::new(format!("Could not start systemd-run for {unit}: {e}")))?;
 
     if !output.status.success() {
         if let Some(spool) = &stdin_path {

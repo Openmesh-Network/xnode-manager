@@ -5,13 +5,13 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::{
     cli::{body::Body, post as cli_post},
-    container::transfer::cli::{ReceiveArgs, SendArgs},
     common::{
         btrfs::{receive as btrfs_receive, send as btrfs_send},
         file::{create_folder, shift},
         path::get_scoped_path,
         response::{ResponseBody, ResponseError, ResponseResult, command_response},
     },
+    container::transfer::cli::{ReceiveArgs, SendArgs},
     container::{
         handlers::ensure_initialized,
         transfer::backup::models::{Compression, ReceiveQuery, SendData, SendQuery},
@@ -72,9 +72,12 @@ async fn receive_endpoint(
 ) -> ResponseResult<impl Responder> {
     let container = path.into_inner();
     let args = ReceiveArgs {
-        compression: query.into_inner().compression.map(|compression| match compression {
-            Compression::Zstd => "zstd".to_string(),
-        }),
+        compression: query
+            .into_inner()
+            .compression
+            .map(|compression| match compression {
+                Compression::Zstd => "zstd".to_string(),
+            }),
     };
 
     use futures::StreamExt;
@@ -155,11 +158,8 @@ async fn receive(name: &str, args: &ReceiveArgs, body: Body) -> ResponseResult<(
 
     use futures::StreamExt;
     use tokio_util::io::ReaderStream;
-    let stream = ReaderStream::new(received).map(|chunk| {
-        chunk
-            .map(|bytes| bytes)
-            .map_err(|e| e.to_string())
-    });
+    let stream = ReaderStream::new(received)
+        .map(|chunk| chunk.map(|bytes| bytes).map_err(|e| e.to_string()));
     btrfs_receive(&path, stream).await?;
     Ok(())
 }
@@ -216,13 +216,24 @@ async fn send(name: &str, args: &SendArgs) -> ResponseResult<()> {
         })?;
 
     let status = response.status();
+    let response_body = response.text().await.unwrap_or_default();
     if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
         return Err(ResponseError::new(format!(
-            "Receive endpoint {} returned {status}: {body}",
+            "Receive endpoint {} returned {status}: {response_body}",
             args.receive
         )));
     }
+
+    let receive_job: crate::common::command::ResponseCommand =
+        serde_json::from_str(&response_body).map_err(|e| {
+            ResponseError::new(format!(
+                "Receive endpoint {} returned success but response was not a command id: {e}: {response_body}",
+                args.receive
+            ))
+        })?;
+    // Stable marker for clients: poll source logs for this line, then poll the
+    // destination receive job for real transfer/apply progress and outcome.
+    log::info!("destination_receive_job={}", receive_job.id);
 
     let status = child
         .wait()

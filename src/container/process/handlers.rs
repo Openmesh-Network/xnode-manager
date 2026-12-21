@@ -39,11 +39,7 @@ pub async fn usage_cli(container: &str, unit: &str) -> ResponseResult<Vec<u8>> {
     crate::cli::get_bytes(["container", container, "process", unit, "usage"]).await
 }
 
-pub async fn logs_cli(
-    container: &str,
-    unit: &str,
-    query: &LogQuery,
-) -> ResponseResult<Vec<u8>> {
+pub async fn logs_cli(container: &str, unit: &str, query: &LogQuery) -> ResponseResult<Vec<u8>> {
     let mut argv: Vec<String> = ["container", container, "process", unit, "logs"]
         .into_iter()
         .map(str::to_string)
@@ -68,7 +64,11 @@ pub async fn logs_cli(
 }
 
 async fn action_cli(container: &str, unit: &str, action: &str) -> ResponseResult<String> {
-    post(None, ["container", container, "process", unit, action], Default::default())
+    post(
+        None,
+        ["container", container, "process", unit, action],
+        Default::default(),
+    )
     .await
 }
 
@@ -97,7 +97,9 @@ async fn process_endpoint(
     path: web::Path<String>,
     options: web::Query<ProcessOptions>,
 ) -> ResponseResult<impl Responder> {
-    list_cli(&path.into_inner(), &options).await.map(raw_response)
+    list_cli(&path.into_inner(), &options)
+        .await
+        .map(raw_response)
 }
 
 #[get("/info")]
@@ -155,6 +157,8 @@ async fn reload_endpoint(path: web::Path<(String, String)>) -> ResponseResult<im
 // Runner dispatch
 // ---------------------------------------------------------------------------
 
-pub async fn dispatch(command: &crate::container::process::cli::ProcessArgs) -> ResponseResult<Vec<u8>> {
+pub async fn dispatch(
+    command: &crate::container::process::cli::ProcessArgs,
+) -> ResponseResult<Vec<u8>> {
     crate::host::process::handlers::dispatch(command).await
 }

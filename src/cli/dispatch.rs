@@ -38,12 +38,16 @@ pub async fn run(command: Command, schedule: ScheduleArgs) -> i32 {
             Ok(payload) => {
                 let mut stdout = tokio::io::stdout();
                 if let Err(e) = stdout.write_all(b"{\"ok\":true}\n").await {
-                    return print_error(&ResponseError::new(format!("Could not write stdout: {e}")));
+                    return print_error(&ResponseError::new(format!(
+                        "Could not write stdout: {e}"
+                    )));
                 }
                 match payload {
                     ResponseBody::Bytes(bytes) => {
                         if let Err(e) = stdout.write_all(&bytes).await {
-                            return print_error(&ResponseError::new(format!("Could not write stdout: {e}")));
+                            return print_error(&ResponseError::new(format!(
+                                "Could not write stdout: {e}"
+                            )));
                         }
                     }
                     ResponseBody::Stream(mut stream) => {
@@ -51,11 +55,15 @@ pub async fn run(command: Command, schedule: ScheduleArgs) -> i32 {
                             match chunk {
                                 Ok(bytes) => {
                                     if let Err(e) = stdout.write_all(&bytes).await {
-                                        return print_error(&ResponseError::new(format!("Could not write stdout: {e}")));
+                                        return print_error(&ResponseError::new(format!(
+                                            "Could not write stdout: {e}"
+                                        )));
                                     }
                                 }
                                 Err(e) => {
-                                    return print_error(&ResponseError::new(format!("Could not read command output: {e}")));
+                                    return print_error(&ResponseError::new(format!(
+                                        "Could not read command output: {e}"
+                                    )));
                                 }
                             }
                         }
@@ -78,9 +86,9 @@ pub async fn run(command: Command, schedule: ScheduleArgs) -> i32 {
 }
 
 fn parse_timestamp(value: &str) -> ResponseResult<u64> {
-    let raw = value.strip_prefix('@').ok_or_else(|| {
-        ResponseError::new("--after-timestamp must use systemd @<epoch> format.")
-    })?;
+    let raw = value
+        .strip_prefix('@')
+        .ok_or_else(|| ResponseError::new("--after-timestamp must use systemd @<epoch> format."))?;
 
     raw.parse::<u64>().map_err(|e| {
         ResponseError::new(format!(

@@ -16,15 +16,20 @@ async fn secret_endpoint(
     path: web::Path<String>,
     options: web::Query<SecretOptions>,
 ) -> ResponseResult<impl Responder> {
-    secret_list_cli(&path.into_inner(), options.into_inner().get.unwrap_or(false))
-        .await
-        .map(raw_body_response)
+    secret_list_cli(
+        &path.into_inner(),
+        options.into_inner().get.unwrap_or(false),
+    )
+    .await
+    .map(raw_body_response)
 }
 
 #[get("/get")]
 async fn get_endpoint(path: web::Path<(String, String)>) -> ResponseResult<impl Responder> {
     let (container, secret) = path.into_inner();
-    secret_get_cli(&container, &secret).await.map(raw_body_response)
+    secret_get_cli(&container, &secret)
+        .await
+        .map(raw_body_response)
 }
 
 #[post("/set")]
@@ -33,7 +38,9 @@ async fn set_endpoint(
     payload: web::Payload,
 ) -> ResponseResult<impl Responder> {
     let (container, secret) = path.into_inner();
-    let stream = payload.map(|chunk| chunk.map_err(|e| std::io::Error::other(format!("Could not read request body: {e}"))));
+    let stream = payload.map(|chunk| {
+        chunk.map_err(|e| std::io::Error::other(format!("Could not read request body: {e}")))
+    });
     let body = Body::Stream(Box::pin(StreamReader::new(stream)));
     secret_set_cli(&container, &secret, body)
         .await

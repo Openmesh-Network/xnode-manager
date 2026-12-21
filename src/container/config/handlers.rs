@@ -6,13 +6,13 @@ use tokio_util::io::StreamReader;
 
 use crate::{
     cli::{args::ScheduleArgs, body::Body, get, post as cli_post, schedule_from_after},
-    container::config::cli::{ApplyArgs, UpdateArgs},
-    host::config::cli::ConfigCommand,
     common::{
         command::CommandAfter,
         nix::{ApplyQuery, ApplyWhen, UpdateData},
         response::{ResponseBody, ResponseResult, command_response, raw_body_response},
     },
+    container::config::cli::{ApplyArgs, UpdateArgs},
+    host::config::cli::ConfigCommand,
 };
 
 // ---------------------------------------------------------------------------
@@ -24,41 +24,94 @@ pub async fn get_cli(container: &str) -> ResponseResult<ResponseBody> {
 }
 
 pub async fn set_cli(container: &str, body: Body) -> ResponseResult<String> {
-    cli_post(body, ["container", container, "config", "set"], Default::default()).await
+    cli_post(
+        body,
+        ["container", container, "config", "set"],
+        Default::default(),
+    )
+    .await
 }
 
 pub async fn version_cli(container: &str) -> ResponseResult<ResponseBody> {
     get(["container", container, "config", "version"]).await
 }
 
-pub async fn update_cli(container: &str, args: &UpdateArgs, after: Option<CommandAfter>) -> ResponseResult<String> {
-    let mut argv: Vec<String> = ["container", container, "config", "update"].into_iter().map(str::to_string).collect();
-    if !args.inputs.is_empty() { argv.push("--".to_string()); argv.extend(args.inputs.iter().cloned()); }
+pub async fn update_cli(
+    container: &str,
+    args: &UpdateArgs,
+    after: Option<CommandAfter>,
+) -> ResponseResult<String> {
+    let mut argv: Vec<String> = ["container", container, "config", "update"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    if !args.inputs.is_empty() {
+        argv.push("--".to_string());
+        argv.extend(args.inputs.iter().cloned());
+    }
     cli_post(Body::None, argv, schedule_from_after(after)).await
 }
 
 pub async fn build_cli(container: &str, after: Option<CommandAfter>) -> ResponseResult<String> {
-    cli_post(Body::None, ["container", container, "config", "build"], schedule_from_after(after)).await
+    cli_post(
+        Body::None,
+        ["container", container, "config", "build"],
+        schedule_from_after(after),
+    )
+    .await
 }
 
-pub async fn apply_cli(container: &str, args: &ApplyArgs, after: Option<CommandAfter>) -> ResponseResult<String> {
-    let mut argv: Vec<String> = ["container", container, "config", "apply"].into_iter().map(str::to_string).collect();
-    if let Some(when) = &args.when { argv.push(format!("--when={when}")); }
+pub async fn apply_cli(
+    container: &str,
+    args: &ApplyArgs,
+    after: Option<CommandAfter>,
+) -> ResponseResult<String> {
+    let mut argv: Vec<String> = ["container", container, "config", "apply"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    if let Some(when) = &args.when {
+        argv.push(format!("--when={when}"));
+    }
     cli_post(Body::None, argv, schedule_from_after(after)).await
 }
 
 pub async fn secret_list_cli(container: &str, get_values: bool) -> ResponseResult<ResponseBody> {
     let mut argv = vec!["container", container, "config", "secret"];
-    if get_values { argv.push("--get"); }
+    if get_values {
+        argv.push("--get");
+    }
     get(argv).await
 }
 
 pub async fn secret_get_cli(container: &str, secret: &str) -> ResponseResult<ResponseBody> {
-    get(["container".to_string(), container.to_string(), "config".to_string(), "secret".to_string(), "get".to_string(), "--".to_string(), secret.to_string()]).await
+    get([
+        "container".to_string(),
+        container.to_string(),
+        "config".to_string(),
+        "secret".to_string(),
+        "get".to_string(),
+        "--".to_string(),
+        secret.to_string(),
+    ])
+    .await
 }
 
 pub async fn secret_set_cli(container: &str, secret: &str, body: Body) -> ResponseResult<String> {
-    cli_post(body, ["container".to_string(), container.to_string(), "config".to_string(), "secret".to_string(), "set".to_string(), "--".to_string(), secret.to_string()], ScheduleArgs::default()).await
+    cli_post(
+        body,
+        [
+            "container".to_string(),
+            container.to_string(),
+            "config".to_string(),
+            "secret".to_string(),
+            "set".to_string(),
+            "--".to_string(),
+            secret.to_string(),
+        ],
+        ScheduleArgs::default(),
+    )
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -71,9 +124,19 @@ async fn get_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder>
 }
 
 #[post("/set")]
-async fn set_endpoint(path: web::Path<String>, payload: web::Payload) -> ResponseResult<impl Responder> {
-    let stream = payload.map(|chunk| chunk.map_err(|e| std::io::Error::other(format!("Could not read request body: {e}"))));
-    set_cli(&path.into_inner(), Body::Stream(Box::pin(StreamReader::new(stream)))).await.map(command_response)
+async fn set_endpoint(
+    path: web::Path<String>,
+    payload: web::Payload,
+) -> ResponseResult<impl Responder> {
+    let stream = payload.map(|chunk| {
+        chunk.map_err(|e| std::io::Error::other(format!("Could not read request body: {e}")))
+    });
+    set_cli(
+        &path.into_inner(),
+        Body::Stream(Box::pin(StreamReader::new(stream))),
+    )
+    .await
+    .map(command_response)
 }
 
 #[get("/version")]
@@ -89,13 +152,22 @@ async fn update_endpoint(
 ) -> ResponseResult<impl Responder> {
     let container = path.into_inner();
     let data = data.into_inner();
-    let args = UpdateArgs { inputs: data.inputs };
-    update_cli(&container, &args, options.into_inner().after).await.map(command_response)
+    let args = UpdateArgs {
+        inputs: data.inputs,
+    };
+    update_cli(&container, &args, options.into_inner().after)
+        .await
+        .map(command_response)
 }
 
 #[post("/build")]
-async fn build_endpoint(path: web::Path<String>, options: web::Json<crate::common::command::CommandOptions>) -> ResponseResult<impl Responder> {
-    build_cli(&path.into_inner(), options.into_inner().after).await.map(command_response)
+async fn build_endpoint(
+    path: web::Path<String>,
+    options: web::Json<crate::common::command::CommandOptions>,
+) -> ResponseResult<impl Responder> {
+    build_cli(&path.into_inner(), options.into_inner().after)
+        .await
+        .map(command_response)
 }
 
 #[post("/apply")]
@@ -110,7 +182,9 @@ async fn apply_endpoint(
         Some(ApplyWhen::Now) | None => None,
     };
     let args = ApplyArgs { when };
-    apply_cli(&container, &args, options.into_inner().after).await.map(command_response)
+    apply_cli(&container, &args, options.into_inner().after)
+        .await
+        .map(command_response)
 }
 
 // ---------------------------------------------------------------------------
@@ -124,5 +198,6 @@ pub async fn dispatch(
     container_name: Option<&str>,
     body: Body,
 ) -> ResponseResult<ResponseBody> {
-    crate::host::config::handlers::dispatch(command, config_dir, result_link, container_name, body).await
+    crate::host::config::handlers::dispatch(command, config_dir, result_link, container_name, body)
+        .await
 }
