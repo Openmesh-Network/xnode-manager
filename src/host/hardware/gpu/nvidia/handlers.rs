@@ -3,8 +3,8 @@ use nvml_wrapper::Nvml;
 
 use crate::{
     cli::get_bytes,
-    host::hardware::cli::{IdAction, IdArgs},
     common::response::{ResponseError, ResponseResult, json_bytes, raw_response},
+    host::hardware::cli::{IdAction, IdArgs},
 };
 
 use super::models::{Gpu, GpuOptions, Info, MemoryUsage, Usage};
@@ -22,18 +22,15 @@ pub async fn list_cli(options: &GpuOptions) -> ResponseResult<Vec<u8>> {
         argv.push("--usage");
     }
 
-    get_bytes(argv)
-    .await
+    get_bytes(argv).await
 }
 
 pub async fn info_cli(gpu: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "hardware", "gpu", "nvidia", gpu, "info"])
-    .await
+    get_bytes(["host", "hardware", "gpu", "nvidia", gpu, "info"]).await
 }
 
 pub async fn usage_cli(gpu: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "hardware", "gpu", "nvidia", gpu, "usage"])
-    .await
+    get_bytes(["host", "hardware", "gpu", "nvidia", gpu, "usage"]).await
 }
 
 // ---------------------------------------------------------------------------
@@ -60,8 +57,8 @@ async fn usage_endpoint(path: web::Path<String>) -> ResponseResult<impl Responde
 // ---------------------------------------------------------------------------
 
 pub async fn dispatch(args: &IdArgs) -> ResponseResult<Vec<u8>> {
-    let nvml = Nvml::init()
-        .map_err(|e| ResponseError::new(format!("Could not initialize NVML: {e}")))?;
+    let nvml =
+        Nvml::init().map_err(|e| ResponseError::new(format!("Could not initialize NVML: {e}")))?;
 
     match &args.action {
         None if args.id.is_none() => {

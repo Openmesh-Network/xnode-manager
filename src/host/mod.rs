@@ -11,14 +11,13 @@ pub mod power;
 pub mod process;
 
 pub fn service() -> impl HttpServiceFactory {
-    web::scope("/host")
-        .configure(|cfg| {
-            cfg.service(config::service());
-            cfg.service(file::service());
-            cfg.service(hardware::service());
-            cfg.service(info::service());
-            cfg.service(permission::service());
-            cfg.service(power::service());
-            cfg.service(process::service());
-        })
+    web::scope("/host").configure(|cfg| {
+        cfg.service(config::service());
+        cfg.service(file::service());
+        cfg.service(hardware::service());
+        cfg.service(info::service());
+        cfg.service(permission::service());
+        cfg.service(power::service());
+        cfg.service(process::service());
+    })
 }

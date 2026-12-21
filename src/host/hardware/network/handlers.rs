@@ -8,7 +8,6 @@ use tokio::process::Command;
 
 use crate::{
     cli::get_bytes,
-    host::hardware::cli::{IdAction, IdArgs},
     common::{
         command::execute_command_simple,
         env::systemd,
@@ -16,6 +15,7 @@ use crate::{
         response::{ResponseError, ResponseResult, json_bytes, raw_response},
         string::escaped_utf8_from_bytes,
     },
+    host::hardware::cli::{IdAction, IdArgs},
 };
 
 use super::models::{Address, Info, Network, NetworkCtlStatus, NetworkOptions, Usage};
@@ -33,18 +33,15 @@ pub async fn list_cli(options: &NetworkOptions) -> ResponseResult<Vec<u8>> {
         argv.push("--usage");
     }
 
-    get_bytes(argv)
-    .await
+    get_bytes(argv).await
 }
 
 pub async fn info_cli(network: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "hardware", "network", network, "info"])
-    .await
+    get_bytes(["host", "hardware", "network", network, "info"]).await
 }
 
 pub async fn usage_cli(network: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "hardware", "network", network, "usage"])
-    .await
+    get_bytes(["host", "hardware", "network", network, "usage"]).await
 }
 
 // ---------------------------------------------------------------------------
@@ -52,7 +49,9 @@ pub async fn usage_cli(network: &str) -> ResponseResult<Vec<u8>> {
 // ---------------------------------------------------------------------------
 
 #[get("")]
-pub async fn network_endpoint(options: web::Query<NetworkOptions>) -> ResponseResult<impl Responder> {
+pub async fn network_endpoint(
+    options: web::Query<NetworkOptions>,
+) -> ResponseResult<impl Responder> {
     list_cli(&options).await.map(raw_response)
 }
 
@@ -97,19 +96,19 @@ pub async fn dispatch(args: &IdArgs) -> ResponseResult<Vec<u8>> {
 
             json_bytes(&networks)
         }
-        None => json_bytes(&Some(
-            info(args.id.as_deref().unwrap_or_default()).await?,
-        )),
+        None => json_bytes(&Some(info(args.id.as_deref().unwrap_or_default()).await?)),
         Some(IdAction::Info) => {
-            let id = args.id.as_deref().ok_or_else(|| {
-                ResponseError::new("A network id is required for info.")
-            })?;
+            let id = args
+                .id
+                .as_deref()
+                .ok_or_else(|| ResponseError::new("A network id is required for info."))?;
             json_bytes(&info(id).await?)
         }
         Some(IdAction::Usage) => {
-            let id = args.id.as_deref().ok_or_else(|| {
-                ResponseError::new("A network id is required for usage.")
-            })?;
+            let id = args
+                .id
+                .as_deref()
+                .ok_or_else(|| ResponseError::new("A network id is required for usage."))?;
             json_bytes(&usage(id).await?)
         }
     }

@@ -3,11 +3,11 @@ use std::path::Path;
 use actix_web::{Responder, get, web};
 
 use crate::{
-    container::info::cli::InfoCommand,
     common::{
         nix::{EvalQuery, FlakeQuery, eval, flake_metadata},
         response::{ResponseResult, json_bytes, raw_response},
     },
+    container::info::cli::InfoCommand,
 };
 
 // ---------------------------------------------------------------------------
@@ -16,21 +16,17 @@ use crate::{
 
 pub async fn flake_metadata_cli(container: &str, flake: &str) -> ResponseResult<Vec<u8>> {
     crate::cli::get_bytes([
-            "container".to_string(),
-            container.to_string(),
-            "info".to_string(),
-            "flake".to_string(),
-            "metadata".to_string(),
-            format!("--flake={flake}"),
-        ])
+        "container".to_string(),
+        container.to_string(),
+        "info".to_string(),
+        "flake".to_string(),
+        "metadata".to_string(),
+        format!("--flake={flake}"),
+    ])
     .await
 }
 
-pub async fn eval_cli(
-    container: &str,
-    statement: &str,
-    config: bool,
-) -> ResponseResult<Vec<u8>> {
+pub async fn eval_cli(container: &str, statement: &str, config: bool) -> ResponseResult<Vec<u8>> {
     let mut argv: Vec<String> = ["container", container, "info", "eval"]
         .into_iter()
         .map(str::to_string)

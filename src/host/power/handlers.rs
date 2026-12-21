@@ -3,22 +3,20 @@ use tokio::process::Command;
 
 use crate::{
     cli::post as cli_post,
-    host::power::cli::PowerCommand,
     common::{
         command::execute_command_simple,
         env::systemd,
         response::{ResponseError, ResponseResult, command_response},
     },
+    host::power::cli::PowerCommand,
 };
 
 pub async fn off_cli() -> ResponseResult<String> {
-    cli_post(None, ["host", "power", "off"], Default::default())
-    .await
+    cli_post(None, ["host", "power", "off"], Default::default()).await
 }
 
 pub async fn reboot_cli() -> ResponseResult<String> {
-    cli_post(None, ["host", "power", "reboot"], Default::default())
-    .await
+    cli_post(None, ["host", "power", "reboot"], Default::default()).await
 }
 
 #[post("/off")]

@@ -16,9 +16,10 @@ impl Body {
             Body::Bytes(bytes) => Ok(bytes),
             Body::Stream(mut reader) => {
                 let mut out = Vec::new();
-                reader.read_to_end(&mut out).await.map_err(|e| {
-                    ResponseError::new(format!("Could not read request body: {e}"))
-                })?;
+                reader
+                    .read_to_end(&mut out)
+                    .await
+                    .map_err(|e| ResponseError::new(format!("Could not read request body: {e}")))?;
                 Ok(out)
             }
         }

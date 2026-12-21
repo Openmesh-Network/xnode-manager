@@ -35,9 +35,9 @@ pub enum ContainerCommand {
 
 impl ContainerRoot {
     pub fn name(&self) -> ResponseResult<&str> {
-        self.name.as_deref().ok_or_else(|| {
-            ResponseError::new("A container name is required for this command.")
-        })
+        self.name
+            .as_deref()
+            .ok_or_else(|| ResponseError::new("A container name is required for this command."))
     }
 
     pub fn target(&self) -> ResponseResult<Target> {
@@ -77,7 +77,10 @@ impl ContainerRoot {
         }
     }
 
-    pub async fn dispatch(&self, body: crate::cli::body::Body) -> ResponseResult<crate::common::response::ResponseBody> {
+    pub async fn dispatch(
+        &self,
+        body: crate::cli::body::Body,
+    ) -> ResponseResult<crate::common::response::ResponseBody> {
         let Some(command) = &self.command else {
             return crate::container::handlers::list().await.map(Into::into);
         };
@@ -94,7 +97,9 @@ impl ContainerRoot {
                 Ok(crate::common::response::ResponseBody::empty())
             }
             ContainerCommand::Backup(backup) => {
-                crate::container::backup::handlers::dispatch(backup, name).await.map(Into::into)
+                crate::container::backup::handlers::dispatch(backup, name)
+                    .await
+                    .map(Into::into)
             }
             ContainerCommand::Config(config) => {
                 crate::container::config::handlers::dispatch(
@@ -106,12 +111,18 @@ impl ContainerRoot {
                 )
                 .await
             }
-            ContainerCommand::File(file) => crate::container::file::handlers::dispatch(file, body).await,
+            ContainerCommand::File(file) => {
+                crate::container::file::handlers::dispatch(file, body).await
+            }
             ContainerCommand::Info(info) => {
-                crate::container::info::handlers::dispatch(info, std::path::Path::new("/config")).await.map(Into::into)
+                crate::container::info::handlers::dispatch(info, std::path::Path::new("/config"))
+                    .await
+                    .map(Into::into)
             }
             ContainerCommand::Process(process) => {
-                crate::container::process::handlers::dispatch(process).await.map(Into::into)
+                crate::container::process::handlers::dispatch(process)
+                    .await
+                    .map(Into::into)
             }
             ContainerCommand::Transfer(transfer) => match transfer {
                 crate::container::transfer::cli::TransferCommand::Backup(backup) => {

@@ -17,8 +17,7 @@ use super::models::Usage;
 // ---------------------------------------------------------------------------
 
 pub async fn usage_cli() -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "hardware", "memory", "usage"])
-    .await
+    get_bytes(["host", "hardware", "memory", "usage"]).await
 }
 
 // ---------------------------------------------------------------------------

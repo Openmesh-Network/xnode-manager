@@ -11,7 +11,10 @@ use crate::{
         nix::copy as nix_copy,
         path::get_scope_root,
         process::{SystemCtlCommand, execute},
-        response::{ResponseError, ResponseResult, TypedResponseError, command_response, json_bytes, raw_response},
+        response::{
+            ResponseError, ResponseResult, TypedResponseError, command_response, json_bytes,
+            raw_response,
+        },
     },
     container::models::Container,
     host::permission::handlers::{get_permission, set_permission},
@@ -26,12 +29,20 @@ pub async fn list_cli() -> ResponseResult<Vec<u8>> {
 }
 
 pub async fn create_cli(container: &str) -> ResponseResult<String> {
-    post(crate::cli::body::Body::None, ["container", container, "create"], Default::default())
+    post(
+        crate::cli::body::Body::None,
+        ["container", container, "create"],
+        Default::default(),
+    )
     .await
 }
 
 pub async fn remove_cli(container: &str) -> ResponseResult<String> {
-    post(crate::cli::body::Body::None, ["container", container, "remove"], Default::default())
+    post(
+        crate::cli::body::Body::None,
+        ["container", container, "remove"],
+        Default::default(),
+    )
     .await
 }
 

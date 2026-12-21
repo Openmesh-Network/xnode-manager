@@ -90,11 +90,7 @@ pub const NIX_ENV: &[EnvKey] = &[EnvKey::Nix];
 pub const SYSTEMD_ENV: &[EnvKey] = &[EnvKey::Systemd];
 pub const BTRFS_ENV: &[EnvKey] = &[EnvKey::Btrfs];
 
-pub fn get_plan(
-    label: impl Into<String>,
-    target: Target,
-    envs: &'static [EnvKey],
-) -> Plan {
+pub fn get_plan(label: impl Into<String>, target: Target, envs: &'static [EnvKey]) -> Plan {
     Plan {
         kind: Kind::Get,
         target,

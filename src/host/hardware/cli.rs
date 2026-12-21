@@ -56,13 +56,21 @@ impl HardwareCommand {
             HardwareCommand::Network(_) => ("network", SYSTEMD_ENV),
         };
 
-        Ok(get_plan(format!("host-hardware-{label}"), Target::Host, envs))
+        Ok(get_plan(
+            format!("host-hardware-{label}"),
+            Target::Host,
+            envs,
+        ))
     }
 
     pub async fn dispatch(&self) -> ResponseResult<Vec<u8>> {
         match self {
-            HardwareCommand::Cpu(args) => crate::host::hardware::cpu::handlers::dispatch(args).await,
-            HardwareCommand::Disk(args) => crate::host::hardware::disk::handlers::dispatch(args).await,
+            HardwareCommand::Cpu(args) => {
+                crate::host::hardware::cpu::handlers::dispatch(args).await
+            }
+            HardwareCommand::Disk(args) => {
+                crate::host::hardware::disk::handlers::dispatch(args).await
+            }
             HardwareCommand::Gpu(GpuCommand::Nvidia(args)) => {
                 crate::host::hardware::gpu::nvidia::handlers::dispatch(args).await
             }

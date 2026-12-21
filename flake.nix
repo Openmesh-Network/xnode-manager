@@ -17,14 +17,14 @@
     inputs.xnode-builders.lib.builders.auto {
       src = ./.;
       skipTests = true;
-      # The manager is also executed inside containers, where the host Nix
-      # store is not available. Turn the package into a self-contained folder:
-      # copy the dynamic loader and all shared libraries next to the binary
-      # and resolve them relative to it instead of through absolute store
-      # paths.
       getArgs =
         { pkgs, ... }:
         {
+          # The manager is also executed inside containers, where the host Nix
+          # store is not available. Turn the package into a self-contained folder:
+          # copy the dynamic loader and all shared libraries next to the binary
+          # and resolve them relative to it instead of through absolute store
+          # paths.
           override.package.common = {
             nativeBuildInputs = [ pkgs.patchelf pkgs.binutils ];
             postInstall = ''
@@ -180,11 +180,12 @@
                             "''${args[@]}"
                         '';
                         startLimitIntervalSec = 0;
+                        unitConfig.RequiresMountsFor = [ "/run/xnode-shared" ];
                         serviceConfig.Restart = "on-failure";
                       };
 
                       boot.extraSystemdUnitPaths = [
-                        "${cfg.dataDir}/host/permission/container/systemd"
+                        "/host/permission/container/systemd"
                       ];
                     };
                 };
@@ -216,11 +217,12 @@
                             "''${args[@]}"
                         '';
                         startLimitIntervalSec = 0;
+                        unitConfig.RequiresMountsFor = [ "/run/xnode-shared" ];
                         serviceConfig.Restart = "on-failure";
                       };
 
                       boot.extraSystemdUnitPaths = [
-                        "${cfg.dataDir}/host/permission/virtual-machine/systemd"
+                        "/host/permission/virtual-machine/systemd"
                       ];
                     };
                 };
@@ -326,10 +328,10 @@
             xnodeManager = {
               option = {
                 type = lib.types.str;
-                default = "${cfg.package}";
+                default = "/run/xnode-shared/xnode-manager-pkg";
                 example = "${cfg.package}";
                 description = ''
-                  xnode-manager executable, shared with containers through /run/xnode-shared.
+                  xnode-manager equivalent executable.
                 '';
               };
               does =

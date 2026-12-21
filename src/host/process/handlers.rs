@@ -2,7 +2,6 @@ use actix_web::{Responder, get, post, web};
 
 use crate::{
     cli::{get_bytes, post},
-    host::process::cli::{ProcessAction, ProcessArgs},
     common::{
         process::{
             LogLevel, LogQuery, ProcessOptions, SystemCtlCommand, execute as process_execute,
@@ -11,6 +10,7 @@ use crate::{
         },
         response::{ResponseError, ResponseResult, command_response, json_bytes, raw_response},
     },
+    host::process::cli::{ProcessAction, ProcessArgs},
 };
 
 // ---------------------------------------------------------------------------
@@ -29,23 +29,19 @@ pub async fn list_cli(options: &ProcessOptions) -> ResponseResult<Vec<u8>> {
         argv.push("--usage");
     }
 
-    get_bytes(argv)
-    .await
+    get_bytes(argv).await
 }
 
 pub async fn info_cli(unit: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "process", unit, "info"])
-    .await
+    get_bytes(["host", "process", unit, "info"]).await
 }
 
 pub async fn status_cli(unit: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "process", unit, "status"])
-    .await
+    get_bytes(["host", "process", unit, "status"]).await
 }
 
 pub async fn usage_cli(unit: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "process", unit, "usage"])
-    .await
+    get_bytes(["host", "process", unit, "usage"]).await
 }
 
 pub async fn logs_cli(unit: &str, query: &LogQuery) -> ResponseResult<Vec<u8>> {
@@ -69,13 +65,11 @@ pub async fn logs_cli(unit: &str, query: &LogQuery) -> ResponseResult<Vec<u8>> {
         argv.push(format!("--max={max}"));
     }
 
-    get_bytes(argv)
-    .await
+    get_bytes(argv).await
 }
 
 async fn action_cli(unit: &str, action: &str) -> ResponseResult<String> {
-    post(None, ["host", "process", unit, action], Default::default())
-    .await
+    post(None, ["host", "process", unit, action], Default::default()).await
 }
 
 pub async fn start_cli(unit: &str) -> ResponseResult<String> {
@@ -152,14 +146,17 @@ async fn reload_endpoint(path: web::Path<String>) -> ResponseResult<impl Respond
 
 pub async fn dispatch(args: &ProcessArgs) -> ResponseResult<Vec<u8>> {
     match &args.action {
-        None => json_bytes(&process_list(
-            None::<String>,
-            ProcessOptions {
-                info: Some(args.info),
-                status: Some(args.status),
-                usage: Some(args.usage),
-            },
-        ).await?),
+        None => json_bytes(
+            &process_list(
+                None::<String>,
+                ProcessOptions {
+                    info: Some(args.info),
+                    status: Some(args.status),
+                    usage: Some(args.usage),
+                },
+            )
+            .await?,
+        ),
         Some(action) => {
             let unit = args.unit.as_deref().ok_or_else(|| {
                 ResponseError::new("A process unit is required for this command.")
@@ -167,9 +164,7 @@ pub async fn dispatch(args: &ProcessArgs) -> ResponseResult<Vec<u8>> {
 
             match action {
                 ProcessAction::Info => json_bytes(&process_info(None::<String>, unit).await?),
-                ProcessAction::Status => {
-                    json_bytes(&process_status(None::<String>, unit).await?)
-                }
+                ProcessAction::Status => json_bytes(&process_status(None::<String>, unit).await?),
                 ProcessAction::Usage => json_bytes(&process_usage(None::<String>, unit).await?),
                 ProcessAction::Logs(args) => {
                     let level = match args.level.as_deref() {
@@ -199,7 +194,8 @@ pub async fn dispatch(args: &ProcessArgs) -> ResponseResult<Vec<u8>> {
                     Ok(vec![])
                 }
                 ProcessAction::Reload => {
-                    process_execute(None::<String>, unit, SystemCtlCommand::ReloadOrRestart).await?;
+                    process_execute(None::<String>, unit, SystemCtlCommand::ReloadOrRestart)
+                        .await?;
                     Ok(vec![])
                 }
             }

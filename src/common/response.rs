@@ -1,6 +1,9 @@
 use std::{fmt::Display, io::ErrorKind, path::Path, pin::Pin};
 
-use actix_web::{HttpResponse, Responder, body::{BodyStream, BoxBody, MessageBody}};
+use actix_web::{
+    HttpResponse, Responder,
+    body::{BodyStream, BoxBody, MessageBody},
+};
 use futures::Stream;
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncRead;
@@ -48,7 +51,8 @@ impl actix_web::ResponseError for ResponseError {
 
 pub type ResponseResult<T> = Result<T, ResponseError>;
 
-pub type ByteStream = Pin<Box<dyn Stream<Item = Result<actix_web::web::Bytes, std::io::Error>> + Send>>;
+pub type ByteStream =
+    Pin<Box<dyn Stream<Item = Result<actix_web::web::Bytes, std::io::Error>> + Send>>;
 
 pub enum ResponseBody {
     Bytes(Vec<u8>),

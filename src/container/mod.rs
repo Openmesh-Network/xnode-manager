@@ -28,10 +28,7 @@ pub fn manager_path() -> PathBuf {
 /// Per-container directory used to stage command input.
 pub fn stdin_dir(container: Option<&str>) -> PathBuf {
     match container {
-        Some(container) => datadir()
-            .join("container")
-            .join(container)
-            .join("stdin"),
+        Some(container) => datadir().join("container").join(container).join("stdin"),
         None => datadir().join("host").join("stdin"),
     }
 }
@@ -60,7 +57,10 @@ pub async fn prepare_module() -> ResponseResult<()> {
 
     if let Err(e) = metadata(&path).await {
         if let Some(typed) = &e.typed_error
-            && matches!(typed, crate::common::response::TypedResponseError::PathNotFound { .. })
+            && matches!(
+                typed,
+                crate::common::response::TypedResponseError::PathNotFound { .. }
+            )
         {
             subvolume::create(&path).await?;
         } else {

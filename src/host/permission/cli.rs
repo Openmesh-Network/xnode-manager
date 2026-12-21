@@ -51,7 +51,11 @@ impl PermissionCommand {
         };
 
         Ok(match kind {
-            Kind::Get => get_plan(format!("host-permission-{label}-get"), Target::Host, DATADIR_ENV),
+            Kind::Get => get_plan(
+                format!("host-permission-{label}-get"),
+                Target::Host,
+                DATADIR_ENV,
+            ),
             Kind::Post => post_plan(
                 format!("host-permission-{label}-set"),
                 Target::Host,
@@ -61,14 +65,21 @@ impl PermissionCommand {
         })
     }
 
-    pub async fn dispatch(&self, body: crate::cli::body::Body) -> ResponseResult<crate::common::response::ResponseBody> {
+    pub async fn dispatch(
+        &self,
+        body: crate::cli::body::Body,
+    ) -> ResponseResult<crate::common::response::ResponseBody> {
         let body = body.into_bytes().await?;
         match self {
             PermissionCommand::Container(args) => {
-                crate::host::permission::container::handlers::dispatch(args, &body).await.map(Into::into)
+                crate::host::permission::container::handlers::dispatch(args, &body)
+                    .await
+                    .map(Into::into)
             }
             PermissionCommand::VirtualMachine(args) => {
-                crate::host::permission::virtual_machine::handlers::dispatch(args, &body).await.map(Into::into)
+                crate::host::permission::virtual_machine::handlers::dispatch(args, &body)
+                    .await
+                    .map(Into::into)
             }
         }
     }

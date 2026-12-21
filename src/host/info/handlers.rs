@@ -4,11 +4,11 @@ use actix_web::{Responder, get, web};
 
 use crate::{
     cli::get_bytes,
-    host::info::cli::InfoCommand,
     common::{
         nix::{EvalQuery, FlakeQuery, eval, flake_metadata},
         response::{ResponseResult, json_bytes, raw_response},
     },
+    host::info::cli::InfoCommand,
 };
 
 // ---------------------------------------------------------------------------
@@ -17,12 +17,12 @@ use crate::{
 
 pub async fn flake_metadata_cli(flake: &str) -> ResponseResult<Vec<u8>> {
     get_bytes([
-            "host".to_string(),
-            "info".to_string(),
-            "flake".to_string(),
-            "metadata".to_string(),
-            format!("--flake={flake}"),
-        ])
+        "host".to_string(),
+        "info".to_string(),
+        "flake".to_string(),
+        "metadata".to_string(),
+        format!("--flake={flake}"),
+    ])
     .await
 }
 
@@ -36,8 +36,7 @@ pub async fn eval_cli(statement: &str, config: bool) -> ResponseResult<Vec<u8>> 
         argv.push("--config".to_string());
     }
 
-    get_bytes(argv)
-    .await
+    get_bytes(argv).await
 }
 
 // ---------------------------------------------------------------------------

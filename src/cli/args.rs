@@ -1,7 +1,7 @@
 use clap::{ArgAction, Args, Parser};
 
-pub use crate::host::cli as host_cli;
 pub use crate::container::cli as container_cli;
+pub use crate::host::cli as host_cli;
 
 #[derive(Parser)]
 #[command(

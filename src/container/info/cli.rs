@@ -38,6 +38,10 @@ impl InfoCommand {
             InfoCommand::Eval(_) => "eval",
         };
 
-        Ok(get_plan(format!("{prefix}-info-{label}"), target, DATADIR_NIX))
+        Ok(get_plan(
+            format!("{prefix}-info-{label}"),
+            target,
+            DATADIR_NIX,
+        ))
     }
 }
