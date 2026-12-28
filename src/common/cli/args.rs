@@ -1,38 +1,4 @@
-use clap::{ArgAction, Args, Parser};
-
-pub use crate::container::cli as container_cli;
-pub use crate::host::cli as host_cli;
-
-#[derive(Parser)]
-#[command(
-    name = "xnode-manager",
-    version,
-    about = "Manage an XNode host and its containers",
-    disable_help_subcommand = true,
-    disable_help_flag = true
-)]
-pub struct Cli {
-    /// Print help. `-h` stays available for user-supplied values.
-    #[arg(long, global = true, action = ArgAction::Help)]
-    help: Option<bool>,
-
-    /// Internal: execute the command instead of wrapping it in systemd-run.
-    #[arg(long, global = true, hide = true)]
-    pub runner: bool,
-
-    #[command(flatten)]
-    pub schedule: ScheduleArgs,
-
-    #[command(subcommand)]
-    pub command: Command,
-}
-
-#[derive(clap::Subcommand)]
-pub enum Command {
-    #[command(subcommand)]
-    Host(host_cli::Command),
-    Container(Box<container_cli::ContainerRoot>),
-}
+use clap::Args;
 
 #[derive(Clone, Default, Args)]
 pub struct ScheduleArgs {

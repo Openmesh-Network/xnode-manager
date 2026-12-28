@@ -1,118 +1,58 @@
 use std::str::FromStr;
 
-use actix_web::{Responder, get, web};
 
 use crate::{
-    cli::get_bytes,
+    cli::registry::NoQuery,
     common::{
         file::{ReadFolderOptions, read_file, read_folder},
-        response::{ResponseError, ResponseResult, json_bytes, raw_response},
+        response::{ResponseBody, ResponseError, ResponseResult, json_body},
         string::escaped_utf8_from_bytes,
     },
-    host::hardware::cli::{IdAction, IdArgs},
 };
 
-use super::models::{Cpu, CpuOptions, Info, Usage};
+use super::{
+    Path as ModulePath,
+    item::Path as ItemPath,
+    models::{Cpu, CpuOptions, Info, Usage},
+};
 
-// ---------------------------------------------------------------------------
-// CLI endpoints
-// ---------------------------------------------------------------------------
-
-pub async fn list_cli(options: &CpuOptions) -> ResponseResult<Vec<u8>> {
-    let mut argv = vec!["host", "hardware", "cpu"];
-    if options.info.unwrap_or(false) {
-        argv.push("--info");
+#[xnode_manager_macros::get("")]
+pub async fn list(path: ModulePath, query: CpuOptions) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    let mut cpus = Vec::new();
+    for id in list_cpu_ids().await? {
+        let info_value = if query.info.unwrap_or(false) {
+            read_info(&id).await.ok()
+        } else {
+            None
+        };
+        let usage_value = if query.usage.unwrap_or(false) {
+            read_usage(&id).await.ok()
+        } else {
+            None
+        };
+        cpus.push(Cpu {
+            id,
+            info: info_value,
+            usage: usage_value,
+        });
     }
-    if options.usage.unwrap_or(false) {
-        argv.push("--usage");
-    }
-
-    get_bytes(argv).await
+    json_body(&cpus)
 }
 
-pub async fn info_cli(cpu: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "hardware", "cpu", cpu, "info"]).await
+#[xnode_manager_macros::get("info")]
+pub async fn info(path: ItemPath, query: NoQuery) -> ResponseResult<ResponseBody> {
+    let _ = query;
+    json_body(&read_info(&path.cpu).await?)
 }
 
-pub async fn usage_cli(cpu: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "hardware", "cpu", cpu, "usage"]).await
+#[xnode_manager_macros::get("usage")]
+pub async fn usage(path: ItemPath, query: NoQuery) -> ResponseResult<ResponseBody> {
+    let _ = query;
+    json_body(&read_usage(&path.cpu).await?)
 }
 
-// ---------------------------------------------------------------------------
-// HTTP endpoints
-// ---------------------------------------------------------------------------
-
-#[get("")]
-async fn cpu_endpoint(options: web::Query<CpuOptions>) -> ResponseResult<impl Responder> {
-    list_cli(&options).await.map(raw_response)
-}
-
-#[get("/info")]
-async fn info_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    info_cli(&path.into_inner()).await.map(raw_response)
-}
-
-#[get("/usage")]
-async fn usage_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    usage_cli(&path.into_inner()).await.map(raw_response)
-}
-
-// ---------------------------------------------------------------------------
-// Runner dispatch
-// ---------------------------------------------------------------------------
-
-pub async fn dispatch(args: &IdArgs) -> ResponseResult<Vec<u8>> {
-    match &args.action {
-        None if args.id.is_none() => {
-            let items = read_folder("/sys/devices/system/cpu", &ReadFolderOptions::default())
-                .await?
-                .into_iter()
-                .map(|item| item.name)
-                .filter(|name| {
-                    name.strip_prefix("cpu")
-                        .map(|rest| rest.chars().all(|c| c.is_ascii_digit()))
-                        .unwrap_or(false)
-                })
-                .map(|name| name.replace("cpu", ""))
-                .collect::<Vec<_>>();
-
-            let mut cpus = Vec::new();
-            for id in items {
-                let info = if args.info {
-                    info(&id).await.ok()
-                } else {
-                    None
-                };
-                let usage = if args.usage {
-                    usage(&id).await.ok()
-                } else {
-                    None
-                };
-
-                cpus.push(Cpu { id, info, usage });
-            }
-
-            json_bytes(&cpus)
-        }
-        None => json_bytes(&Some(info(args.id.as_deref().unwrap_or_default()).await?)),
-        Some(IdAction::Info) => {
-            let id = args
-                .id
-                .as_deref()
-                .ok_or_else(|| ResponseError::new("A CPU id is required for info."))?;
-            json_bytes(&info(id).await?)
-        }
-        Some(IdAction::Usage) => {
-            let id = args
-                .id
-                .as_deref()
-                .ok_or_else(|| ResponseError::new("A CPU id is required for usage."))?;
-            json_bytes(&usage(id).await?)
-        }
-    }
-}
-
-pub async fn info(cpu: impl AsRef<str>) -> ResponseResult<Info> {
+pub async fn read_info(cpu: impl AsRef<str>) -> ResponseResult<Info> {
     let cpu = cpu.as_ref();
 
     let path = "/proc/cpuinfo";
@@ -136,7 +76,7 @@ pub async fn info(cpu: impl AsRef<str>) -> ResponseResult<Info> {
         .and_then(Info::from_str)
 }
 
-pub async fn usage(cpu: impl AsRef<str>) -> ResponseResult<Usage> {
+pub async fn read_usage(cpu: impl AsRef<str>) -> ResponseResult<Usage> {
     let cpu = cpu.as_ref();
 
     let path = "/proc/stat";
@@ -214,3 +154,18 @@ impl FromStr for Usage {
         })
     }
 }
+
+async fn list_cpu_ids() -> ResponseResult<Vec<String>> {
+    Ok(read_folder("/sys/devices/system/cpu", &ReadFolderOptions::default())
+        .await?
+        .into_iter()
+        .map(|item| item.name)
+        .filter(|name| {
+            name.strip_prefix("cpu")
+                .map(|rest| rest.chars().all(|c| c.is_ascii_digit()))
+                .unwrap_or(false)
+        })
+        .map(|name| name.replace("cpu", ""))
+        .collect())
+}
+

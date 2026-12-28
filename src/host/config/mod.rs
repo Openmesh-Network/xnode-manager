@@ -1,18 +1,21 @@
-use actix_web::{dev::HttpServiceFactory, web};
+use crate::cli::{EnvKey, registry::Scope};
 
-pub mod cli;
 pub mod handlers;
 pub mod secret;
 
-pub fn service() -> impl HttpServiceFactory {
-    web::scope("/config")
-        .service(secret::service())
-        .configure(|cfg| {
-            cfg.service(handlers::get_endpoint);
-            cfg.service(handlers::set_endpoint);
-            cfg.service(handlers::version_endpoint);
-            cfg.service(handlers::update_endpoint);
-            cfg.service(handlers::build_endpoint);
-            cfg.service(handlers::apply_endpoint);
-        })
+pub type Path = super::Path;
+
+pub fn register(scope: &mut Scope<Path>) {
+    scope
+        .env(EnvKey::Datadir)
+        .env(EnvKey::Systemd)
+        .endpoint(handlers::get)
+        .endpoint(handlers::set)
+        .endpoint(handlers::version)
+        .env(EnvKey::Nix)
+        .endpoint(handlers::update)
+        .endpoint(handlers::build)
+        .endpoint(handlers::apply)
+        .scope("secret", secret::register);
 }
+

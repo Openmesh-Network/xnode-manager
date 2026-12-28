@@ -1,11 +1,18 @@
-use std::fmt::Display;
+use std::{fmt::Display, str::FromStr};
 
+use clap::Args;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Args, Serialize, Deserialize, Default)]
 pub struct ProcessOptions {
+    #[arg(long, action = clap::ArgAction::SetTrue)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub info: Option<bool>,
+    #[arg(long, action = clap::ArgAction::SetTrue)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<bool>,
+    #[arg(long, action = clap::ArgAction::SetTrue)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub usage: Option<bool>,
 }
 
@@ -34,11 +41,14 @@ pub struct Status {
     pub exit_code: u8,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Args, Serialize, Deserialize)]
 pub struct LogQuery {
+    #[arg(long, allow_hyphen_values = true)]
     pub level: Option<LogLevel>,
     /// Epoch time in microseconds
+    #[arg(long)]
     pub after: Option<u64>,
+    #[arg(long)]
     pub max: Option<u64>,
 }
 
@@ -64,12 +74,38 @@ pub struct Log {
     pub level: LogLevel,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
 pub enum LogLevel {
     Error,
     Warn,
     Info,
     Unknown,
+}
+
+impl Display for LogLevel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LogLevel::Error => f.write_str("error"),
+            LogLevel::Warn => f.write_str("warn"),
+            LogLevel::Info => f.write_str("info"),
+            LogLevel::Unknown => f.write_str("unknown"),
+        }
+    }
+}
+
+impl FromStr for LogLevel {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "error" => Ok(LogLevel::Error),
+            "warn" => Ok(LogLevel::Warn),
+            "info" => Ok(LogLevel::Info),
+            "unknown" => Ok(LogLevel::Unknown),
+            other => Err(format!("Invalid log level {other}")),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]

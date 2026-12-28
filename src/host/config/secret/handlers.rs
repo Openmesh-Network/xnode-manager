@@ -1,40 +1,30 @@
-use actix_web::{Responder, get, post, web};
-use futures::StreamExt;
-use tokio_util::io::StreamReader;
-
 use crate::{
-    cli::body::Body,
+    cli::registry::StreamBody,
     common::{
-        response::{ResponseResult, command_response, raw_body_response},
-        secret::SecretOptions,
+        response::{ResponseBody, ResponseResult},
+        secret::{self, SecretOptions},
     },
-    host::config::handlers::{secret_get_cli, secret_list_cli, secret_set_cli},
 };
 
-#[get("")]
-async fn secret_endpoint(options: web::Query<SecretOptions>) -> ResponseResult<impl Responder> {
-    secret_list_cli(options.into_inner().get.unwrap_or(false))
-        .await
-        .map(raw_body_response)
+use super::super::super::handlers::config_dir;
+use super::{Path as ModulePath, item::Path as ItemPath};
+
+fn base() -> std::path::PathBuf {
+    config_dir().join("xnode-config").join("secret")
 }
 
-#[get("/get")]
-async fn get_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    secret_get_cli(&path.into_inner())
-        .await
-        .map(raw_body_response)
+#[xnode_manager_macros::get("")]
+pub async fn list(path: ModulePath, query: SecretOptions) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    secret::list_response(base(), query).await
 }
 
-#[post("/set")]
-async fn set_endpoint(
-    path: web::Path<String>,
-    payload: web::Payload,
-) -> ResponseResult<impl Responder> {
-    let stream = payload.map(|chunk| {
-        chunk.map_err(|e| std::io::Error::other(format!("Could not read request body: {e}")))
-    });
-    let body = Body::Stream(Box::pin(StreamReader::new(stream)));
-    secret_set_cli(&path.into_inner(), body)
-        .await
-        .map(command_response)
+#[xnode_manager_macros::get("get")]
+pub async fn get(path: ItemPath) -> ResponseResult<ResponseBody> {
+    secret::get_response(base().join(&path.secret)).await
+}
+
+#[xnode_manager_macros::post("set")]
+pub async fn set(path: ItemPath, body: StreamBody) -> ResponseResult<ResponseBody> {
+    secret::set_response(base().join(&path.secret), body.0).await
 }

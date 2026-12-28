@@ -1,10 +1,8 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use actix_web::{Responder, get, post, web};
 use tokio::process::Command;
 
 use crate::{
-    cli::post,
     common::{
         btrfs::subvolume,
         command::execute_command_simple,
@@ -12,149 +10,103 @@ use crate::{
         file::{ReadFolderOptions, create_folder, r#move, read_folder, shift},
         path::get_scoped_path,
         process::{SystemCtlCommand, execute},
-        response::{ResponseError, ResponseResult, command_response, json_bytes, raw_response},
+        response::{ResponseBody, ResponseError, ResponseResult, json_bytes},
     },
-    container::backup::cli::{BackupAction, BackupArgs},
-    container::{backup::models::Backup, handlers::ensure_initialized},
 };
 
-// ---------------------------------------------------------------------------
-// CLI endpoints
-// ---------------------------------------------------------------------------
+use super::super::handlers::ensure_initialized;
+use super::{Path as ModulePath, item::Path as ItemPath, models::Backup};
 
-pub async fn list_cli(container: &str) -> ResponseResult<Vec<u8>> {
-    crate::cli::get_bytes(["container", container, "backup"]).await
+#[xnode_manager_macros::get("")]
+pub async fn list(path: ModulePath) -> ResponseResult<ResponseBody> {
+    Ok(ResponseBody::bytes(list_bytes(&path.container).await?)
+        .with_content_type("application/json"))
 }
 
-async fn action_cli(container: &str, backup: &str, action: &str) -> ResponseResult<String> {
-    post(
-        crate::cli::body::Body::None,
-        ["container", container, "backup", backup, action],
-        Default::default(),
+#[xnode_manager_macros::post("create")]
+pub async fn create(path: ItemPath) -> ResponseResult<ResponseBody> {
+    create_backup(&path.container, &path.backup).await?;
+    Ok(ResponseBody::empty())
+}
+
+#[xnode_manager_macros::post("restore")]
+pub async fn restore(path: ItemPath) -> ResponseResult<ResponseBody> {
+    restore_backup(&path.container, &path.backup).await?;
+    Ok(ResponseBody::empty())
+}
+
+#[xnode_manager_macros::post("remove")]
+pub async fn remove(path: ItemPath) -> ResponseResult<ResponseBody> {
+    remove_backup(&path.container, &path.backup).await?;
+    Ok(ResponseBody::empty())
+}
+
+ async fn list_bytes(name: &str) -> ResponseResult<Vec<u8>> {
+    ensure_initialized(name).await?;
+    let scope = ["container", name];
+    let path = get_scoped_path(&scope, &["backup"]);
+    let items = read_folder(path, &ReadFolderOptions::default()).await?;
+    json_bytes(
+        &items
+            .into_iter()
+            .map(|item| Backup { id: item.name })
+            .collect::<Vec<_>>(),
+    )
+}
+
+async fn create_backup(name: &str, backup: &str) -> ResponseResult<()> {
+    ensure_initialized(name).await?;
+    let scope = ["container", name];
+    let root = get_scoped_path(&scope, &["data"]);
+    let snapshot = get_scoped_path(&scope, &["backup", backup]);
+    let parent = get_scoped_path(&scope, &["backup"]);
+
+    create_folder(&parent).await?;
+    shift(&parent, "foreign").await?;
+    subvolume::snapshot(&root, &snapshot, true).await
+}
+
+async fn restore_backup(name: &str, backup: &str) -> ResponseResult<()> {
+    ensure_initialized(name).await?;
+    let scope = ["container", name];
+    let root = get_scoped_path(&scope, &["data"]);
+    let snapshot = get_scoped_path(&scope, &["backup", backup]);
+
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_secs();
+
+    r#move(
+        &root,
+        get_scoped_path(&scope, &["backup", &format!("pre-restore-{timestamp}")]),
+    )
+    .await?;
+    subvolume::snapshot(&snapshot, &root, false).await?;
+
+    let mut command = Command::new(format!("{}find", find()));
+    command
+        .arg(&root)
+        .args(["-mindepth", "1", "-inum", "2", "-empty", "-delete"]);
+    execute_command_simple(command, None::<Vec<u8>>)
+        .await
+        .map_err(|e| {
+            ResponseError::new(format!(
+                "Could not remove empty subvolume mount folders in {}: {e}",
+                root.display()
+            ))
+        })?;
+
+    execute(
+        None::<String>,
+        format!("container@{name}.service"),
+        SystemCtlCommand::Restart,
     )
     .await
 }
 
-pub async fn create_cli(container: &str, backup: &str) -> ResponseResult<String> {
-    action_cli(container, backup, "create").await
-}
-
-pub async fn restore_cli(container: &str, backup: &str) -> ResponseResult<String> {
-    action_cli(container, backup, "restore").await
-}
-
-pub async fn remove_cli(container: &str, backup: &str) -> ResponseResult<String> {
-    action_cli(container, backup, "remove").await
-}
-
-// ---------------------------------------------------------------------------
-// HTTP endpoints
-// ---------------------------------------------------------------------------
-
-#[get("")]
-async fn backup_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    list_cli(&path.into_inner()).await.map(raw_response)
-}
-
-#[post("/create")]
-async fn create_endpoint(path: web::Path<(String, String)>) -> ResponseResult<impl Responder> {
-    let (container, backup) = path.into_inner();
-    create_cli(&container, &backup).await.map(command_response)
-}
-
-#[post("/restore")]
-async fn restore_endpoint(path: web::Path<(String, String)>) -> ResponseResult<impl Responder> {
-    let (container, backup) = path.into_inner();
-    restore_cli(&container, &backup).await.map(command_response)
-}
-
-#[post("/remove")]
-async fn remove_endpoint(path: web::Path<(String, String)>) -> ResponseResult<impl Responder> {
-    let (container, backup) = path.into_inner();
-    remove_cli(&container, &backup).await.map(command_response)
-}
-
-// ---------------------------------------------------------------------------
-// Runner dispatch
-// ---------------------------------------------------------------------------
-
-pub async fn dispatch(args: &BackupArgs, name: &str) -> ResponseResult<Vec<u8>> {
+async fn remove_backup(name: &str, backup: &str) -> ResponseResult<()> {
     ensure_initialized(name).await?;
-
-    let scope = ["container", name];
-
-    match &args.action {
-        None => {
-            let path = get_scoped_path(&scope, &["backup"]);
-            let items = read_folder(path, &ReadFolderOptions::default()).await?;
-            json_bytes(
-                &items
-                    .into_iter()
-                    .map(|item| Backup { id: item.name })
-                    .collect::<Vec<_>>(),
-            )
-        }
-        Some(BackupAction::Create) => {
-            let backup = args.backup.as_deref().ok_or_else(|| {
-                ResponseError::new("A backup name is required to create a backup.")
-            })?;
-            let root = get_scoped_path(&scope, &["data"]);
-            let snapshot = get_scoped_path(&scope, &["backup", backup]);
-            let parent = get_scoped_path(&scope, &["backup"]);
-
-            create_folder(&parent).await?;
-            shift(&parent, "foreign").await?;
-            subvolume::snapshot(&root, &snapshot, true).await?;
-            Ok(vec![])
-        }
-        Some(BackupAction::Restore) => {
-            let backup = args.backup.as_deref().ok_or_else(|| {
-                ResponseError::new("A backup name is required to restore a backup.")
-            })?;
-            let root = get_scoped_path(&scope, &["data"]);
-            let snapshot = get_scoped_path(&scope, &["backup", backup]);
-
-            let timestamp = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or(Duration::ZERO)
-                .as_secs();
-
-            r#move(
-                &root,
-                get_scoped_path(&scope, &["backup", &format!("pre-restore-{timestamp}")]),
-            )
-            .await?;
-            subvolume::snapshot(&snapshot, &root, false).await?;
-
-            let mut command = Command::new(format!("{}find", find()));
-            command
-                .arg(&root)
-                .args(["-mindepth", "1", "-inum", "2", "-empty", "-delete"]);
-            execute_command_simple(command, None::<Vec<u8>>)
-                .await
-                .map_err(|e| {
-                    ResponseError::new(format!(
-                        "Could not remove empty subvolume mount folders in {}: {e}",
-                        root.display()
-                    ))
-                })?;
-
-            execute(
-                None::<String>,
-                format!("container@{name}.service"),
-                SystemCtlCommand::Restart,
-            )
-            .await?;
-
-            Ok(vec![])
-        }
-        Some(BackupAction::Remove) => {
-            let backup = args.backup.as_deref().ok_or_else(|| {
-                ResponseError::new("A backup name is required to remove a backup.")
-            })?;
-            let path = get_scoped_path(&scope, &["backup", backup]);
-            subvolume::delete(&path).await?;
-            Ok(vec![])
-        }
-    }
+    let path = get_scoped_path(&["container", name], &["backup", backup]);
+    subvolume::delete(&path).await
 }

@@ -1,43 +1,22 @@
 use std::str::FromStr;
 
-use actix_web::{Responder, get};
-
 use crate::{
-    cli::get_bytes,
+    cli::registry::NoQuery,
     common::{
         file::read_file,
-        response::{ResponseError, ResponseResult, json_bytes, raw_response},
+        response::{ResponseBody, ResponseError, ResponseResult, json_body},
     },
 };
 
-use super::models::Usage;
+use super::{Path as ModulePath, models::Usage};
 
-// ---------------------------------------------------------------------------
-// CLI endpoint
-// ---------------------------------------------------------------------------
-
-pub async fn usage_cli() -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "hardware", "memory", "usage"]).await
+#[xnode_manager_macros::get("usage")]
+pub async fn usage(path: ModulePath, query: NoQuery) -> ResponseResult<ResponseBody> {
+    let _ = (path, query);
+    json_body(&read_usage().await?)
 }
 
-// ---------------------------------------------------------------------------
-// HTTP endpoint
-// ---------------------------------------------------------------------------
-
-#[get("/usage")]
-pub async fn usage_endpoint() -> ResponseResult<impl Responder> {
-    usage_cli().await.map(raw_response)
-}
-
-// ---------------------------------------------------------------------------
-// Runner dispatch
-// ---------------------------------------------------------------------------
-
-pub async fn dispatch() -> ResponseResult<Vec<u8>> {
-    json_bytes(&usage().await?)
-}
-
-pub async fn usage() -> ResponseResult<Usage> {
+pub async fn read_usage() -> ResponseResult<Usage> {
     let content = read_file("/proc/meminfo").await?;
     String::from_utf8_lossy(&content).parse::<Usage>()
 }

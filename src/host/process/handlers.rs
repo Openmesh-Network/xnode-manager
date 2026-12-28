@@ -1,204 +1,54 @@
-use actix_web::{Responder, get, post, web};
-
 use crate::{
-    cli::{get_bytes, post},
     common::{
-        process::{
-            LogLevel, LogQuery, ProcessOptions, SystemCtlCommand, execute as process_execute,
-            info as process_info, list as process_list, logs as process_logs,
-            status as process_status, usage as process_usage,
-        },
-        response::{ResponseError, ResponseResult, command_response, json_bytes, raw_response},
+        process::{LogQuery, ProcessOptions, SystemCtlCommand, handlers as process_handlers},
+        response::{ResponseBody, ResponseResult},
     },
-    host::process::cli::{ProcessAction, ProcessArgs},
 };
 
-// ---------------------------------------------------------------------------
-// CLI endpoints
-// ---------------------------------------------------------------------------
+use super::{Path as ModulePath, item::Path as ItemPath};
 
-pub async fn list_cli(options: &ProcessOptions) -> ResponseResult<Vec<u8>> {
-    let mut argv = vec!["host", "process"];
-    if options.info.unwrap_or(false) {
-        argv.push("--info");
-    }
-    if options.status.unwrap_or(false) {
-        argv.push("--status");
-    }
-    if options.usage.unwrap_or(false) {
-        argv.push("--usage");
-    }
-
-    get_bytes(argv).await
+#[xnode_manager_macros::get("")]
+pub async fn list(path: ModulePath, query: ProcessOptions) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    process_handlers::list_response(query).await
 }
 
-pub async fn info_cli(unit: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "process", unit, "info"]).await
+#[xnode_manager_macros::get("info")]
+pub async fn info(path: ItemPath) -> ResponseResult<ResponseBody> {
+    process_handlers::info_response(&path.process).await
 }
 
-pub async fn status_cli(unit: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "process", unit, "status"]).await
+#[xnode_manager_macros::get("status")]
+pub async fn status(path: ItemPath) -> ResponseResult<ResponseBody> {
+    process_handlers::status_response(&path.process).await
 }
 
-pub async fn usage_cli(unit: &str) -> ResponseResult<Vec<u8>> {
-    get_bytes(["host", "process", unit, "usage"]).await
+#[xnode_manager_macros::get("usage")]
+pub async fn usage(path: ItemPath) -> ResponseResult<ResponseBody> {
+    process_handlers::usage_response(&path.process).await
 }
 
-pub async fn logs_cli(unit: &str, query: &LogQuery) -> ResponseResult<Vec<u8>> {
-    let mut argv: Vec<String> = ["host", "process", unit, "logs"]
-        .into_iter()
-        .map(str::to_string)
-        .collect();
-    if let Some(level) = &query.level {
-        let level = match level {
-            LogLevel::Error => "error",
-            LogLevel::Warn => "warn",
-            LogLevel::Info => "info",
-            LogLevel::Unknown => "unknown",
-        };
-        argv.push(format!("--level={level}"));
-    }
-    if let Some(after) = query.after {
-        argv.push(format!("--after={after}"));
-    }
-    if let Some(max) = query.max {
-        argv.push(format!("--max={max}"));
-    }
-
-    get_bytes(argv).await
+#[xnode_manager_macros::get("logs")]
+pub async fn logs(path: ItemPath, query: LogQuery) -> ResponseResult<ResponseBody> {
+    process_handlers::logs_response(&path.process, &query).await
 }
 
-async fn action_cli(unit: &str, action: &str) -> ResponseResult<String> {
-    post(None, ["host", "process", unit, action], Default::default()).await
+#[xnode_manager_macros::post("start")]
+pub async fn start(path: ItemPath) -> ResponseResult<ResponseBody> {
+    process_handlers::execute_response(&path.process, SystemCtlCommand::Start).await
 }
 
-pub async fn start_cli(unit: &str) -> ResponseResult<String> {
-    action_cli(unit, "start").await
+#[xnode_manager_macros::post("stop")]
+pub async fn stop(path: ItemPath) -> ResponseResult<ResponseBody> {
+    process_handlers::execute_response(&path.process, SystemCtlCommand::Stop).await
 }
 
-pub async fn stop_cli(unit: &str) -> ResponseResult<String> {
-    action_cli(unit, "stop").await
+#[xnode_manager_macros::post("restart")]
+pub async fn restart(path: ItemPath) -> ResponseResult<ResponseBody> {
+    process_handlers::execute_response(&path.process, SystemCtlCommand::Restart).await
 }
 
-pub async fn restart_cli(unit: &str) -> ResponseResult<String> {
-    action_cli(unit, "restart").await
-}
-
-pub async fn reload_cli(unit: &str) -> ResponseResult<String> {
-    action_cli(unit, "reload").await
-}
-
-// ---------------------------------------------------------------------------
-// HTTP endpoints
-// ---------------------------------------------------------------------------
-
-#[get("")]
-async fn process_endpoint(options: web::Query<ProcessOptions>) -> ResponseResult<impl Responder> {
-    list_cli(&options).await.map(raw_response)
-}
-
-#[get("/info")]
-async fn info_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    info_cli(&path.into_inner()).await.map(raw_response)
-}
-
-#[get("/status")]
-async fn status_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    status_cli(&path.into_inner()).await.map(raw_response)
-}
-
-#[get("/logs")]
-async fn logs_endpoint(
-    path: web::Path<String>,
-    query: web::Query<LogQuery>,
-) -> ResponseResult<impl Responder> {
-    logs_cli(&path.into_inner(), &query).await.map(raw_response)
-}
-
-#[get("/usage")]
-async fn usage_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    usage_cli(&path.into_inner()).await.map(raw_response)
-}
-
-#[post("/start")]
-async fn start_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    start_cli(&path.into_inner()).await.map(command_response)
-}
-
-#[post("/stop")]
-async fn stop_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    stop_cli(&path.into_inner()).await.map(command_response)
-}
-
-#[post("/restart")]
-async fn restart_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    restart_cli(&path.into_inner()).await.map(command_response)
-}
-
-#[post("/reload")]
-async fn reload_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    reload_cli(&path.into_inner()).await.map(command_response)
-}
-
-// ---------------------------------------------------------------------------
-// Runner dispatch
-// ---------------------------------------------------------------------------
-
-pub async fn dispatch(args: &ProcessArgs) -> ResponseResult<Vec<u8>> {
-    match &args.action {
-        None => json_bytes(
-            &process_list(
-                None::<String>,
-                ProcessOptions {
-                    info: Some(args.info),
-                    status: Some(args.status),
-                    usage: Some(args.usage),
-                },
-            )
-            .await?,
-        ),
-        Some(action) => {
-            let unit = args.unit.as_deref().ok_or_else(|| {
-                ResponseError::new("A process unit is required for this command.")
-            })?;
-
-            match action {
-                ProcessAction::Info => json_bytes(&process_info(None::<String>, unit).await?),
-                ProcessAction::Status => json_bytes(&process_status(None::<String>, unit).await?),
-                ProcessAction::Usage => json_bytes(&process_usage(None::<String>, unit).await?),
-                ProcessAction::Logs(args) => {
-                    let level = match args.level.as_deref() {
-                        Some("error") => Some(LogLevel::Error),
-                        Some("warn") => Some(LogLevel::Warn),
-                        Some("info") => Some(LogLevel::Info),
-                        Some(_) => Some(LogLevel::Unknown),
-                        None => None,
-                    };
-                    let query = LogQuery {
-                        level,
-                        after: args.after,
-                        max: args.max,
-                    };
-                    json_bytes(&process_logs(None::<String>, unit, &query).await?)
-                }
-                ProcessAction::Start => {
-                    process_execute(None::<String>, unit, SystemCtlCommand::Start).await?;
-                    Ok(vec![])
-                }
-                ProcessAction::Stop => {
-                    process_execute(None::<String>, unit, SystemCtlCommand::Stop).await?;
-                    Ok(vec![])
-                }
-                ProcessAction::Restart => {
-                    process_execute(None::<String>, unit, SystemCtlCommand::Restart).await?;
-                    Ok(vec![])
-                }
-                ProcessAction::Reload => {
-                    process_execute(None::<String>, unit, SystemCtlCommand::ReloadOrRestart)
-                        .await?;
-                    Ok(vec![])
-                }
-            }
-        }
-    }
+#[xnode_manager_macros::post("reload")]
+pub async fn reload(path: ItemPath) -> ResponseResult<ResponseBody> {
+    process_handlers::execute_response(&path.process, SystemCtlCommand::ReloadOrRestart).await
 }

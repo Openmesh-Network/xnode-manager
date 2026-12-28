@@ -457,3 +457,42 @@ fn journal_ctl_priority_to_log_level(priority: &str) -> LogLevel {
 
     LogLevel::Unknown
 }
+
+pub async fn list_response(
+    options: ProcessOptions,
+) -> ResponseResult<crate::common::response::ResponseBody> {
+    crate::common::response::json_body(&list(None::<String>, options).await?)
+}
+
+pub async fn info_response(
+    unit: &str,
+) -> ResponseResult<crate::common::response::ResponseBody> {
+    crate::common::response::json_body(&info(None::<String>, unit).await?)
+}
+
+pub async fn status_response(
+    unit: &str,
+) -> ResponseResult<crate::common::response::ResponseBody> {
+    crate::common::response::json_body(&status(None::<String>, unit).await?)
+}
+
+pub async fn usage_response(
+    unit: &str,
+) -> ResponseResult<crate::common::response::ResponseBody> {
+    crate::common::response::json_body(&usage(None::<String>, unit).await?)
+}
+
+pub async fn logs_response(
+    unit: &str,
+    query: &LogQuery,
+) -> ResponseResult<crate::common::response::ResponseBody> {
+    crate::common::response::json_body(&logs(None::<String>, unit, query).await?)
+}
+
+pub async fn execute_response(
+    unit: &str,
+    command: SystemCtlCommand,
+) -> ResponseResult<crate::common::response::ResponseBody> {
+    execute(None::<String>, unit, command).await?;
+    Ok(crate::common::response::ResponseBody::empty())
+}

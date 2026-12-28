@@ -1,5 +1,4 @@
 pub mod backup;
-pub mod cli;
 pub mod config;
 pub mod file;
 pub mod handlers;
@@ -10,19 +9,79 @@ pub mod transfer;
 
 use std::path::PathBuf;
 
-use actix_web::{dev::HttpServiceFactory, web};
-
-use crate::common::{
-    btrfs::subvolume,
-    env::{datadir, xnode_manager as manager_prefix},
-    file::{ReadFolderOptions, metadata, read_folder},
-    process::execute,
-    response::ResponseResult,
+use crate::{
+    cli::{
+        EnvKey, Target,
+        registry::{PathArgs, PathMap, Scope, required_path},
+    },
+    common::{
+        btrfs::subvolume,
+        env::datadir,
+        file::{ReadFolderOptions, metadata, read_folder},
+        process::execute,
+        response::ResponseResult,
+    },
 };
 
-/// Manager executable as seen from inside a container or virtual machine.
-pub fn manager_path() -> PathBuf {
-    PathBuf::from(format!("{}xnode-manager", manager_prefix()))
+pub type Path = ();
+
+pub fn register(scope: &mut Scope<Path>) {
+    scope
+        .env(EnvKey::Datadir)
+        .target(Target::Host)
+        .endpoint(handlers::list)
+        .path_scope_pattern::<item::Path>("container", "[a-z0-9-]{1,32}", item::register);
+}
+
+pub mod item {
+    use super::*;
+
+    #[derive(Clone)]
+    pub struct Path {
+        pub container: String,
+    }
+
+    impl PathArgs for Path {
+        fn from_path_args(args: &PathMap) -> ResponseResult<Self> {
+            Ok(Self {
+                container: required_path(args, "container")?,
+            })
+        }
+    }
+
+    pub fn register(scope: &mut Scope<Path>) {
+        // Container lifecycle endpoints run on host.
+        scope
+            .target(Target::Host)
+            .env(EnvKey::XnodeManager)
+            .env(EnvKey::Datadir)
+            .env(EnvKey::Btrfs)
+            .env(EnvKey::Systemd)
+            .env(EnvKey::Nix)
+            .env(EnvKey::BuildBase)
+            .env(EnvKey::DefaultPermission)
+            .endpoint(super::handlers::create)
+            .endpoint(super::handlers::remove);
+
+        // Remaining endpoints execute inside the container.
+        scope
+            .container_target("container")
+            .env(EnvKey::XnodeManager)
+            .scope("backup", super::backup::register)
+            .scope("config", super::config::register)
+            .scope("file", super::file::register)
+            .scope("info", super::info::register)
+            .scope("process", super::process::register)
+            .scope("transfer", super::transfer::register);
+    }
+}
+
+pub struct Module;
+
+impl Module {
+    pub async fn init() -> ResponseResult<()> {
+        prepare_module().await
+    }
 }
 
 /// Per-container directory used to stage command input.
@@ -32,26 +91,6 @@ pub fn stdin_dir(container: Option<&str>) -> PathBuf {
         None => datadir().join("host").join("stdin"),
     }
 }
-
-pub fn service() -> impl HttpServiceFactory {
-    web::scope("/container").configure(|cfg| {
-        cfg.service(handlers::container_endpoint);
-        cfg.service(
-            web::scope("/{container:[a-z0-9-]{1,32}}")
-                .configure(|cfg| {
-                    cfg.service(handlers::create_endpoint);
-                    cfg.service(handlers::remove_endpoint);
-                })
-                .service(backup::service())
-                .service(config::service())
-                .service(file::service())
-                .service(info::service())
-                .service(process::service())
-                .service(transfer::service()),
-        );
-    })
-}
-
 pub async fn prepare_module() -> ResponseResult<()> {
     let path = datadir().join("container");
 

@@ -1,87 +1,50 @@
-use actix_web::{Responder, get, post, web};
 use tokio::process::Command;
-
 use crate::{
-    cli::post,
     common::{
         btrfs::{quota, subvolume},
         command::execute_command_simple,
-        env::{build_base, datadir, default_permission, systemd},
-        file::{ReadFolderOptions, metadata, read_folder, write_link},
+        env::{build_base, default_permission, systemd},
+        file::{metadata, write_link},
         nix::copy as nix_copy,
         path::get_scope_root,
         process::{SystemCtlCommand, execute},
-        response::{
-            ResponseError, ResponseResult, TypedResponseError, command_response, json_bytes,
-            raw_response,
-        },
+        response::{ResponseBody, ResponseError, ResponseResult, TypedResponseError, json_body},
     },
-    container::models::Container,
     host::permission::handlers::{get_permission, set_permission},
 };
 
-// ---------------------------------------------------------------------------
-// CLI endpoints
-// ---------------------------------------------------------------------------
+use super::{Path as ModulePath, item::Path as ItemPath};
 
-pub async fn list_cli() -> ResponseResult<Vec<u8>> {
-    crate::cli::get_bytes(["container"]).await
-}
-
-pub async fn create_cli(container: &str) -> ResponseResult<String> {
-    post(
-        crate::cli::body::Body::None,
-        ["container", container, "create"],
-        Default::default(),
+#[xnode_manager_macros::get("")]
+pub async fn list(path: ModulePath) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    let items = crate::common::file::read_folder(
+        crate::common::env::datadir().join("container"),
+        &crate::common::file::ReadFolderOptions::default(),
     )
-    .await
-}
-
-pub async fn remove_cli(container: &str) -> ResponseResult<String> {
-    post(
-        crate::cli::body::Body::None,
-        ["container", container, "remove"],
-        Default::default(),
-    )
-    .await
-}
-
-// ---------------------------------------------------------------------------
-// HTTP endpoints
-// ---------------------------------------------------------------------------
-
-#[get("")]
-async fn container_endpoint() -> ResponseResult<impl Responder> {
-    list_cli().await.map(raw_response)
-}
-
-#[post("/create")]
-async fn create_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    create_cli(&path.into_inner()).await.map(command_response)
-}
-
-#[post("/remove")]
-async fn remove_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    remove_cli(&path.into_inner()).await.map(command_response)
-}
-
-// ---------------------------------------------------------------------------
-// Runner dispatch
-// ---------------------------------------------------------------------------
-
-pub async fn list() -> ResponseResult<Vec<u8>> {
-    let path = datadir().join("container");
-    let items = read_folder(path, &ReadFolderOptions::default()).await?;
-
-    json_bytes(
+    .await?;
+    json_body(
         &items
             .into_iter()
-            .map(|item| Container { id: item.name })
+            .map(|item| super::models::Container { id: item.name })
             .collect::<Vec<_>>(),
     )
 }
 
-pub async fn create(name: &str) -> ResponseResult<()> {
+#[xnode_manager_macros::post("create")]
+pub async fn create(path: ItemPath) -> ResponseResult<ResponseBody> {
+    create_impl(&path.container).await?;
+    Ok(ResponseBody::empty())
+}
+
+#[xnode_manager_macros::post("remove")]
+pub async fn remove(path: ItemPath) -> ResponseResult<ResponseBody> {
+    remove_impl(&path.container).await?;
+    Ok(ResponseBody::empty())
+}
+
+
+pub async fn create_impl(name: &str) -> ResponseResult<()> {
     let kind = "container";
     let scope = [kind, name];
     let root = get_scope_root(&scope);
@@ -127,7 +90,7 @@ pub async fn create(name: &str) -> ResponseResult<()> {
     .await
 }
 
-pub async fn remove(name: &str) -> ResponseResult<()> {
+pub async fn remove_impl(name: &str) -> ResponseResult<()> {
     ensure_initialized(name).await?;
 
     let root = get_scope_root(&["container", name]);

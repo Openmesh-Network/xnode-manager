@@ -1,18 +1,19 @@
-pub mod cli;
+use crate::cli::registry::Scope;
+
 pub mod cpu;
 pub mod disk;
 pub mod gpu;
 pub mod memory;
 pub mod network;
 
-use actix_web::{dev::HttpServiceFactory, web};
+pub type Path = super::Path;
 
-pub fn service() -> impl HttpServiceFactory {
-    web::scope("/hardware").configure(|cfg| {
-        cfg.service(cpu::service());
-        cfg.service(disk::service());
-        cfg.service(gpu::service());
-        cfg.service(memory::service());
-        cfg.service(network::service());
-    })
+pub fn register(scope: &mut Scope<Path>) {
+    scope
+        .scope("cpu", cpu::register)
+        .scope("disk", disk::register)
+        .scope("gpu", gpu::register)
+        .scope("memory", memory::register)
+        .scope("network", network::register);
 }
+

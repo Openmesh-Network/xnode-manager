@@ -1,11 +1,16 @@
-use actix_web::{dev::HttpServiceFactory, web};
+use crate::cli::{EnvKey, registry::Scope};
 
 pub mod handlers;
 pub mod models;
 
-pub fn service() -> impl HttpServiceFactory {
-    web::scope("/backup").configure(|cfg| {
-        cfg.service(handlers::receive_endpoint);
-        cfg.service(handlers::send_endpoint);
-    })
+pub type Path = crate::container::item::Path;
+
+pub fn register(scope: &mut Scope<Path>) {
+    scope
+        .env(EnvKey::Datadir)
+        .env(EnvKey::Btrfs)
+        .env(EnvKey::Systemd)
+        .endpoint(handlers::receive_endpoint)
+        .endpoint(handlers::send_endpoint);
 }
+

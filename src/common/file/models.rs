@@ -1,3 +1,4 @@
+use clap::Args;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -28,13 +29,41 @@ pub struct FolderItem {
     pub size: Option<Size>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Args, Serialize, Deserialize)]
 pub struct PathQuery {
+    #[arg(long, allow_hyphen_values = true)]
     pub path: String,
 }
 
-#[derive(Serialize, Deserialize)]
-pub struct SourceDestinationData {
+#[derive(Args, Serialize, Deserialize, Default)]
+pub struct ReadFolderQuery {
+    #[arg(long, allow_hyphen_values = true)]
+    pub path: String,
+    #[arg(long, action = clap::ArgAction::SetTrue)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<bool>,
+    #[arg(long, action = clap::ArgAction::SetTrue)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<bool>,
+    #[arg(long, action = clap::ArgAction::SetTrue)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<bool>,
+}
+
+impl ReadFolderQuery {
+    pub fn options(&self) -> ReadFolderOptions {
+        ReadFolderOptions {
+            metadata: self.metadata,
+            size: self.size,
+            permissions: self.permissions,
+        }
+    }
+}
+
+#[derive(Args, Serialize, Deserialize)]
+pub struct SourceDestinationQuery {
+    #[arg(allow_hyphen_values = true)]
     pub source: String,
+    #[arg(allow_hyphen_values = true)]
     pub destination: String,
 }

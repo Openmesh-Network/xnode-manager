@@ -10,36 +10,12 @@ use crate::{
         file::{metadata, read_file, remove_file, write_file},
         path::{get_scope_root, get_scoped_path},
         process::{SystemCtlCommand, execute},
-        response::{ResponseError, ResponseResult, TypedResponseError, json_bytes},
+        response::{ResponseError, ResponseResult, TypedResponseError},
         string::escaped_utf8_from_bytes,
     },
-    host::permission::cli::PermissionArgs,
 };
 
 use super::models::{Permission, ProcessPermission};
-
-/// Execute a host permission command in the manager process.
-pub async fn dispatch(kind: &str, args: &PermissionArgs, body: &[u8]) -> ResponseResult<Vec<u8>> {
-    match &args.action {
-        crate::host::permission::cli::PermissionAction::Get => {
-            json_bytes(&get_permission(kind, &args.name).await?)
-        }
-        crate::host::permission::cli::PermissionAction::Set(options) => {
-            let permission: Permission = serde_json::from_slice(body).map_err(|e| {
-                ResponseError::new(format!("Could not parse permission from stdin: {e}"))
-            })?;
-            set_permission(
-                permission,
-                kind,
-                &args.name,
-                options.detect_changes.unwrap_or(true),
-                options.allow_restart.unwrap_or(true),
-            )
-            .await?;
-            Ok(vec![])
-        }
-    }
-}
 
 pub async fn get_permission(
     kind: impl AsRef<str>,
@@ -289,4 +265,28 @@ async fn write_slice(
         }
         None => remove_file(path).await,
     }
+}
+
+pub async fn get_response(
+    kind: &str,
+    name: &str,
+) -> ResponseResult<crate::common::response::ResponseBody> {
+    crate::common::response::json_body(&get_permission(kind, name).await?)
+}
+
+pub async fn set_response(
+    permission: Permission,
+    kind: &str,
+    name: &str,
+    query: &super::models::SetQuery,
+) -> ResponseResult<crate::common::response::ResponseBody> {
+    set_permission(
+        permission,
+        kind,
+        name,
+        query.detect_changes.unwrap_or(true),
+        query.allow_restart.unwrap_or(true),
+    )
+    .await?;
+    Ok(crate::common::response::ResponseBody::empty())
 }

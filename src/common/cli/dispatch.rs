@@ -3,54 +3,63 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use futures::StreamExt;
 use tokio::io::AsyncWriteExt;
 
+use super::registry::Route;
 use crate::{
     cli::{
-        args::{Command, ScheduleArgs},
-        body::Body,
-        plan::Kind,
+        args::ScheduleArgs,
+        plan::{Kind, Plan},
         print_error,
     },
     common::response::{ResponseBody, ResponseError, ResponseResult},
 };
 
-pub async fn run(command: Command, schedule: ScheduleArgs) -> i32 {
-    let plan = match plan_for_command(&command) {
-        Ok(plan) => plan,
-        Err(error) => return print_error(&error),
-    };
+pub async fn run_route(route: Route, schedule: ScheduleArgs) -> i32 {
+    let plan = route.plan.clone();
 
-    if let Some(value) = &schedule.after_timestamp {
-        if let Err(error) = sleep_until(value).await {
-            return print_error(&error);
-        }
+    if let Err(error) = sleep_for_schedule(&schedule).await {
+        return print_error(&error);
     }
 
-    let body = if plan.body {
-        Body::Stream(Box::pin(tokio::io::stdin()))
-    } else {
-        Body::None
-    };
+    emit_result(&plan, route.dispatch().await).await
+}
 
-    let result = dispatch_command(&command, body).await;
+async fn sleep_for_schedule(schedule: &ScheduleArgs) -> ResponseResult<()> {
+    if let Some(value) = &schedule.after_timestamp {
+        sleep_until(value).await?;
+    }
+    Ok(())
+}
 
+async fn emit_result(plan: &Plan, result: ResponseResult<ResponseBody>) -> i32 {
     match plan.kind {
         Kind::Get => match result {
             Ok(payload) => {
+                let (content_type, content_length, data) = payload.into_data();
                 let mut stdout = tokio::io::stdout();
-                if let Err(e) = stdout.write_all(b"{\"ok\":true}\n").await {
+                let mut envelope = serde_json::Map::new();
+                envelope.insert("ok".into(), serde_json::Value::Bool(true));
+                if let Some(content_type) = content_type {
+                    envelope.insert("content_type".into(), serde_json::Value::String(content_type));
+                }
+                if let Some(content_length) = content_length {
+                    envelope.insert("content_length".into(), serde_json::json!(content_length));
+                }
+                let mut line = serde_json::Value::Object(envelope).to_string();
+                line.push('\n');
+                if let Err(e) = stdout.write_all(line.as_bytes()).await {
                     return print_error(&ResponseError::new(format!(
                         "Could not write stdout: {e}"
                     )));
                 }
-                match payload {
-                    ResponseBody::Bytes(bytes) => {
+                match data {
+                    crate::common::response::ResponseData::Bytes(bytes) => {
                         if let Err(e) = stdout.write_all(&bytes).await {
                             return print_error(&ResponseError::new(format!(
                                 "Could not write stdout: {e}"
                             )));
                         }
                     }
-                    ResponseBody::Stream(mut stream) => {
+                    crate::common::response::ResponseData::Stream(mut stream) => {
                         while let Some(chunk) = stream.next().await {
                             match chunk {
                                 Ok(bytes) => {
@@ -107,18 +116,4 @@ async fn sleep_until(value: &str) -> ResponseResult<()> {
         tokio::time::sleep(Duration::from_secs(seconds - now)).await;
     }
     Ok(())
-}
-
-fn plan_for_command(command: &Command) -> ResponseResult<crate::cli::Plan> {
-    match command {
-        Command::Host(host) => host.plan(),
-        Command::Container(root) => root.plan(),
-    }
-}
-
-async fn dispatch_command(command: &Command, body: Body) -> ResponseResult<ResponseBody> {
-    match command {
-        Command::Host(host) => host.dispatch(body).await,
-        Command::Container(root) => root.dispatch(body).await,
-    }
 }

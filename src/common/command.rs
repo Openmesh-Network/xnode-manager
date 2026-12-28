@@ -1,4 +1,4 @@
-use std::{ffi::OsStr, fmt::Display, io::Error, pin::Pin, process::Stdio};
+use std::{fmt::Display, io::Error, pin::Pin, process::Stdio};
 
 use serde::{Deserialize, Serialize};
 use tokio::{io::AsyncRead, process::Command};
@@ -10,13 +10,13 @@ pub struct ResponseCommand {
     pub id: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub enum CommandAfterCondition {
     Always,
     Success,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub enum CommandAfter {
     Command {
         id: String,
@@ -177,35 +177,6 @@ fn quote_arg(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
-pub async fn execute_command_simple_machine(
-    command: Command,
-    stdin: Option<impl AsRef<[u8]>>,
-    machine: Option<impl AsRef<str>>,
-) -> SimpleCommandResult {
-    let mut base_command = command.into_std();
-
-    let mut command = Command::new(format!("{}systemd-run", systemd()));
-    command.args(["--pipe", "--quiet"]);
-
-    if let Some(machine) = &machine {
-        command.args(["--machine", machine.as_ref()]);
-    }
-
-    for (key, value) in base_command.get_envs() {
-        if let Some(value) = value {
-            command
-                .arg("--setenv")
-                .arg([key, value].join(OsStr::new("=")));
-        }
-    }
-    base_command.env_clear();
-
-    let program = base_command.get_program();
-    command.arg(program).args(base_command.get_args());
-
-    execute_command_simple(command, stdin).await
-}
-
 /// Like [`execute_command_simple`], but streams stdin from an async reader
 /// instead of buffering it in memory first.
 pub async fn execute_command_simple_stream(
@@ -244,35 +215,4 @@ pub async fn execute_command_simple_stream(
         }
         Err(e) => Err(SimpleCommandError::CommandError { e }),
     }
-}
-
-/// Like [`execute_command_simple_machine`], but streams stdin from an async
-/// reader instead of buffering it in memory first.
-pub async fn execute_command_simple_machine_stream(
-    command: Command,
-    stdin: Option<Pin<Box<dyn AsyncRead + Unpin>>>,
-    machine: Option<impl AsRef<str>>,
-) -> SimpleCommandResult {
-    let mut base_command = command.into_std();
-
-    let mut command = Command::new(format!("{}systemd-run", systemd()));
-    command.args(["--pipe", "--quiet"]);
-
-    if let Some(machine) = &machine {
-        command.args(["--machine", machine.as_ref()]);
-    }
-
-    for (key, value) in base_command.get_envs() {
-        if let Some(value) = value {
-            command
-                .arg("--setenv")
-                .arg([key, value].join(OsStr::new("=")));
-        }
-    }
-    base_command.env_clear();
-
-    let program = base_command.get_program();
-    command.arg(program).args(base_command.get_args());
-
-    execute_command_simple_stream(command, stdin).await
 }

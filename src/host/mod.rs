@@ -1,6 +1,5 @@
-use actix_web::{dev::HttpServiceFactory, web};
+use crate::cli::{EnvKey, registry::Scope};
 
-pub mod cli;
 pub mod config;
 pub mod file;
 pub mod handlers;
@@ -10,14 +9,17 @@ pub mod permission;
 pub mod power;
 pub mod process;
 
-pub fn service() -> impl HttpServiceFactory {
-    web::scope("/host").configure(|cfg| {
-        cfg.service(config::service());
-        cfg.service(file::service());
-        cfg.service(hardware::service());
-        cfg.service(info::service());
-        cfg.service(permission::service());
-        cfg.service(power::service());
-        cfg.service(process::service());
-    })
+pub type Path = ();
+
+pub fn register(scope: &mut Scope<Path>) {
+    scope
+        .env(EnvKey::XnodeManager)
+        .scope("config", config::register)
+        .scope("power", power::register)
+        .scope("file", file::register)
+        .scope("hardware", hardware::register)
+        .scope("info", info::register)
+        .scope("permission", permission::register)
+        .scope("process", process::register);
 }
+

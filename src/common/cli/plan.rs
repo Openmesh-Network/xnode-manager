@@ -1,6 +1,6 @@
 use crate::common::{
     command::{CommandAfter, CommandAfterCondition},
-    env::datadir,
+    env::{datadir, xnode_manager},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -9,16 +9,17 @@ pub enum Kind {
     Post,
 }
 
+#[derive(Clone)]
 pub enum Target {
     Host,
     Container(String),
 }
 
+#[derive(Clone)]
 pub struct Plan {
     pub kind: Kind,
     pub target: Target,
-    pub envs: &'static [EnvKey],
-    pub label: String,
+    pub envs: Vec<EnvKey>,
     pub body: bool,
     pub after_unit: Vec<String>,
     pub after_unit_success: Vec<String>,
@@ -34,7 +35,7 @@ impl Plan {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EnvKey {
     Datadir,
     Systemd,
@@ -43,6 +44,7 @@ pub enum EnvKey {
     Find,
     BuildBase,
     DefaultPermission,
+    XnodeManager,
 }
 
 impl EnvKey {
@@ -55,47 +57,24 @@ impl EnvKey {
             EnvKey::Find => "FIND",
             EnvKey::BuildBase => "BUILD_BASE",
             EnvKey::DefaultPermission => "DEFAULT_PERMISSION",
+            EnvKey::XnodeManager => "XNODE_MANAGER",
         }
     }
 
     pub fn value(self) -> Option<String> {
         match self {
             EnvKey::Datadir => Some(datadir().to_string_lossy().into_owned()),
+            EnvKey::XnodeManager => Some(xnode_manager()),
             other => std::env::var(other.key()).ok(),
         }
     }
 }
 
-pub const EMPTY: &[EnvKey] = &[];
-pub const DATADIR_ENV: &[EnvKey] = &[EnvKey::Datadir];
-pub const DATADIR_NIX: &[EnvKey] = &[EnvKey::Datadir, EnvKey::Nix];
-pub const DATADIR_SYSTEMD: &[EnvKey] = &[EnvKey::Datadir, EnvKey::Systemd];
-pub const DATADIR_BTRFS: &[EnvKey] = &[EnvKey::Datadir, EnvKey::Btrfs];
-pub const DATADIR_SYSTEMD_BTRFS: &[EnvKey] = &[EnvKey::Datadir, EnvKey::Systemd, EnvKey::Btrfs];
-pub const DATADIR_SYSTEMD_BTRFS_FIND: &[EnvKey] = &[
-    EnvKey::Datadir,
-    EnvKey::Systemd,
-    EnvKey::Btrfs,
-    EnvKey::Find,
-];
-pub const CONTAINER_CREATE_ENV: &[EnvKey] = &[
-    EnvKey::Datadir,
-    EnvKey::Btrfs,
-    EnvKey::Systemd,
-    EnvKey::Nix,
-    EnvKey::BuildBase,
-    EnvKey::DefaultPermission,
-];
-pub const NIX_ENV: &[EnvKey] = &[EnvKey::Nix];
-pub const SYSTEMD_ENV: &[EnvKey] = &[EnvKey::Systemd];
-pub const BTRFS_ENV: &[EnvKey] = &[EnvKey::Btrfs];
-
-pub fn get_plan(label: impl Into<String>, target: Target, envs: &'static [EnvKey]) -> Plan {
+pub fn get_plan(target: Target, envs: &[EnvKey]) -> Plan {
     Plan {
         kind: Kind::Get,
         target,
-        envs,
-        label: label.into(),
+        envs: envs.to_vec(),
         body: false,
         after_unit: Vec::new(),
         after_unit_success: Vec::new(),
@@ -103,17 +82,11 @@ pub fn get_plan(label: impl Into<String>, target: Target, envs: &'static [EnvKey
     }
 }
 
-pub fn post_plan(
-    label: impl Into<String>,
-    target: Target,
-    envs: &'static [EnvKey],
-    body: bool,
-) -> Plan {
+pub fn post_plan(target: Target, envs: &[EnvKey], body: bool) -> Plan {
     Plan {
         kind: Kind::Post,
         target,
-        envs,
-        label: label.into(),
+        envs: envs.to_vec(),
         body,
         after_unit: Vec::new(),
         after_unit_success: Vec::new(),
