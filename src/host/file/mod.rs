@@ -1,21 +1,22 @@
-use actix_web::{dev::HttpServiceFactory, web};
+use crate::cli::registry::Scope;
 
-pub mod cli;
 pub mod handlers;
 pub mod models;
 
-pub fn service() -> impl HttpServiceFactory {
-    web::scope("/file").configure(|cfg| {
-        cfg.service(handlers::metadata_endpoint);
-        cfg.service(handlers::size_endpoint);
-        cfg.service(handlers::move_endpoint);
-        cfg.service(handlers::remove_endpoint);
-        cfg.service(handlers::copy_endpoint);
-        cfg.service(handlers::read_file_endpoint);
-        cfg.service(handlers::write_file_endpoint);
-        cfg.service(handlers::read_folder_endpoint);
-        cfg.service(handlers::create_folder_endpoint);
-        cfg.service(handlers::read_link_endpoint);
-        cfg.service(handlers::write_link_endpoint);
-    })
+pub type Path = super::Path;
+
+pub fn register(scope: &mut Scope<Path>) {
+    scope
+        .endpoint(handlers::metadata)
+        .endpoint(handlers::size)
+        .endpoint(handlers::read_file)
+        .endpoint(handlers::read_folder)
+        .endpoint(handlers::read_link)
+        .endpoint(handlers::r#move)
+        .endpoint(handlers::copy)
+        .endpoint(handlers::write_link)
+        .endpoint(handlers::remove)
+        .endpoint(handlers::create_folder)
+        .endpoint(handlers::write_file);
 }
+

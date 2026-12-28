@@ -1,12 +1,13 @@
-use actix_web::{dev::HttpServiceFactory, web};
+use crate::cli::{EnvKey, registry::Scope};
 
-pub mod cli;
 pub mod handlers;
 pub mod models;
 
-pub fn service() -> impl HttpServiceFactory {
-    web::scope("/power").configure(|cfg| {
-        cfg.service(handlers::off_endpoint);
-        cfg.service(handlers::reboot_endpoint);
-    })
+pub type Path = super::Path;
+
+pub fn register(scope: &mut Scope<Path>) {
+    scope
+        .env(EnvKey::Systemd)
+        .endpoint(handlers::off)
+        .endpoint(handlers::reboot);
 }

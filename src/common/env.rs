@@ -24,7 +24,7 @@ pub fn datadir() -> PathBuf {
 pub fn socket() -> PathBuf {
     env_var("SOCKET")
         .map(|socket| Path::new(&socket).to_path_buf())
-        .unwrap_or(Path::new("/run/xnode-manager/.socket").to_path_buf())
+        .unwrap_or(Path::new("/run/xnode-manager/xnode-manager.sock").to_path_buf())
 }
 
 pub fn nix() -> String {

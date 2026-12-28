@@ -8,7 +8,6 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use clap::Parser;
 use tokio::{
     fs::OpenOptions,
     io::{self, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader, ReadBuf},
@@ -17,9 +16,10 @@ use tokio::{
 
 use crate::{
     cli::{
-        args::{Cli, Command, ScheduleArgs},
+        args::ScheduleArgs,
         body::Body,
         plan::{Kind, Plan, Target},
+        registry::{self, Route},
     },
     common::{
         command::{ResponseCommand, add_env, gate_commands},
@@ -35,7 +35,6 @@ type ChildWait =
 struct ChildPayload {
     inner: Pin<Box<dyn AsyncRead + Send + Unpin>>,
     wait: ChildWait,
-    label: String,
     done: bool,
 }
 
@@ -67,10 +66,9 @@ impl AsyncRead for ChildPayload {
                     }
                     Poll::Ready(Ok(false)) => {
                         self.done = true;
-                        Poll::Ready(Err(io::Error::other(format!(
-                            "Command {} exited unsuccessfully",
-                            self.label
-                        ))))
+                        Poll::Ready(Err(io::Error::other(
+                            "Command exited unsuccessfully",
+                        )))
                     }
                     Poll::Ready(Err(e)) => {
                         self.done = true;
@@ -83,10 +81,31 @@ impl AsyncRead for ChildPayload {
 }
 
 fn plan_from_argv(argv: &[OsString]) -> ResponseResult<Plan> {
-    let mut cli = vec![OsString::from("xnode-manager")];
+    let mut cli = vec![OsString::from(format!("{}xnode-manager", xnode_manager()))];
     cli.extend_from_slice(argv);
-    let cli = Cli::try_parse_from(cli).map_err(|e| ResponseError::new(e.to_string()))?;
-    plan_for_command(&cli.command)
+    let matches = registry::parse(&cli).map_err(|e| ResponseError::new(e.to_string()))?;
+    match registry::resolve_route(&matches)? {
+        Some(route) => Ok(route.plan),
+        None => Err(ResponseError::new("Unknown command.")),
+    }
+}
+
+pub async fn wrap_route(route: Route, argv: Vec<OsString>, schedule: ScheduleArgs) -> i32 {
+    let mut plan = route.plan;
+    match plan.kind {
+        Kind::Get => {
+            if !schedule.is_empty() {
+                return print_error(&ResponseError::new(
+                    "Scheduling options are only available on POST commands.",
+                ));
+            }
+            wrap_get(plan, argv).await
+        }
+        Kind::Post => {
+            plan = plan.with_schedule(&schedule);
+            wrap_post(plan, argv).await
+        }
+    }
 }
 
 pub async fn get(
@@ -100,20 +119,7 @@ pub async fn get(
 pub async fn get_bytes(
     argv: impl IntoIterator<Item = impl Into<OsString>>,
 ) -> ResponseResult<Vec<u8>> {
-    let body = get(argv).await?;
-    match body {
-        ResponseBody::Bytes(bytes) => Ok(bytes),
-        ResponseBody::Stream(mut stream) => {
-            use futures::StreamExt;
-            let mut out = Vec::new();
-            while let Some(chunk) = stream.next().await {
-                out.extend_from_slice(&chunk.map_err(|e| {
-                    ResponseError::new(format!("Could not read command output: {e}"))
-                })?);
-            }
-            Ok(out)
-        }
-    }
+    get(argv).await?.into_bytes().await
 }
 
 pub async fn post(
@@ -137,51 +143,6 @@ fn unique_id() -> String {
     format!("{nanos:x}{pid:x}{counter:x}")
 }
 
-fn host_manager() -> PathBuf {
-    let shared = PathBuf::from(format!("{}xnode-manager", xnode_manager()));
-    if shared.exists() {
-        shared
-    } else {
-        std::env::current_exe().unwrap_or(shared)
-    }
-}
-
-fn runner_path(target: &Target) -> PathBuf {
-    match target {
-        Target::Host => host_manager(),
-        Target::Container(_) => container::manager_path(),
-    }
-}
-
-pub async fn wrap(command: Command, argv: Vec<OsString>, schedule: ScheduleArgs) -> i32 {
-    let mut plan = match plan_for_command(&command) {
-        Ok(plan) => plan,
-        Err(error) => return print_error(&error),
-    };
-
-    match plan.kind {
-        Kind::Get => {
-            if !schedule.is_empty() {
-                return print_error(&ResponseError::new(
-                    "Scheduling options are only available on POST commands.",
-                ));
-            }
-            wrap_get(plan, argv).await
-        }
-        Kind::Post => {
-            plan = plan.with_schedule(&schedule);
-            wrap_post(plan, argv).await
-        }
-    }
-}
-
-fn plan_for_command(command: &Command) -> ResponseResult<Plan> {
-    match command {
-        Command::Host(host) => host.plan(),
-        Command::Container(root) => root.plan(),
-    }
-}
-
 async fn get_payload(plan: &Plan, argv: &[OsString]) -> ResponseResult<ResponseBody> {
     let mut command = TokioCommand::new(format!("{}systemd-run", systemd()));
     command.args([
@@ -199,11 +160,16 @@ async fn get_payload(plan: &Plan, argv: &[OsString]) -> ResponseResult<ResponseB
         &mut command,
         plan.envs.iter().map(|env| (env.key(), env.value())),
     );
-    command
-        .arg("--")
-        .arg(runner_path(&plan.target))
-        .arg("--runner")
-        .args(argv);
+    command.arg("--");
+    match &plan.target {
+        Target::Host => {
+            command.arg(format!("{}xnode-manager", xnode_manager()));
+        }
+        Target::Container(_) => {
+            command.arg(format!("{}xnode-manager", xnode_manager()));
+        }
+    }
+    command.arg("--runner").args(argv);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -233,18 +199,13 @@ async fn get_payload(plan: &Plan, argv: &[OsString]) -> ResponseResult<ResponseB
         }
         let _ = child.wait().await;
         return Err(ResponseError::new(format!(
-            "Could not run {label}: no response envelope. {stderr}",
-            label = plan.label,
+            "Could not run command: no response envelope. {stderr}",
             stderr = err.trim()
         )));
     }
 
-    let value: serde_json::Value = serde_json::from_str(envelope.trim_end()).map_err(|e| {
-        ResponseError::new(format!(
-            "Could not parse response envelope of {label}: {e}",
-            label = plan.label
-        ))
-    })?;
+    let value: serde_json::Value = serde_json::from_str(envelope.trim_end())
+        .map_err(|e| ResponseError::new(format!("Could not parse response envelope: {e}")))?;
 
     if value.get("ok").and_then(|ok| ok.as_bool()) == Some(true) {
         let buffered = reader.buffer().to_vec();
@@ -261,21 +222,29 @@ async fn get_payload(plan: &Plan, argv: &[OsString]) -> ResponseResult<ResponseB
         }
 
         use futures::FutureExt;
-        let wait_label = plan.label.clone();
         let wait_future: Pin<Box<dyn futures::Future<Output = Result<bool, String>> + Send>> =
             Box::pin(async move {
                 match child.wait().await {
                     Ok(status) => Ok(status.success()),
-                    Err(e) => Err(format!("Could not wait for command {wait_label}: {e}")),
+                    Err(e) => Err(format!("Could not wait for command: {e}")),
                 }
             });
         let wait: ChildWait = wait_future.shared();
-        return Ok(ResponseBody::from_reader(ChildPayload {
+        let mut body = ResponseBody::from_reader(ChildPayload {
             inner,
             wait,
-            label: plan.label.clone(),
             done: false,
-        }));
+        });
+        if let Some(content_type) = value.get("content_type").and_then(|v| v.as_str()) {
+            body = body.with_content_type(content_type);
+        }
+        if let Some(content_length) = value
+            .get("content_length")
+            .and_then(|v| v.as_u64())
+        {
+            body = body.with_content_length(content_length);
+        }
+        return Ok(body);
     }
 
     // Error path.
@@ -297,15 +266,16 @@ async fn wrap_get(plan: Plan, argv: Vec<OsString>) -> i32 {
     match get_payload(&plan, &argv).await {
         Ok(body) => {
             let mut stdout = tokio::io::stdout();
-            match body {
-                ResponseBody::Bytes(bytes) => {
+            let (_, _, data) = body.into_data();
+            match data {
+                crate::common::response::ResponseData::Bytes(bytes) => {
                     if let Err(e) = stdout.write_all(&bytes).await {
                         return print_error(&ResponseError::new(format!(
                             "Could not write stdout: {e}"
                         )));
                     }
                 }
-                ResponseBody::Stream(mut stream) => {
+                crate::common::response::ResponseData::Stream(mut stream) => {
                     use futures::StreamExt;
                     while let Some(chunk) = stream.next().await {
                         match chunk {
@@ -333,7 +303,7 @@ async fn wrap_get(plan: Plan, argv: Vec<OsString>) -> i32 {
 }
 
 async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult<String> {
-    let id = format!("{}-{}", plan.label, unique_id());
+    let id = format!("xnode-{}", unique_id());
     let unit = format!("{id}.service");
 
     let mut command = TokioCommand::new(format!("{}systemd-run", systemd()));
@@ -372,12 +342,9 @@ async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult
                 stdin_dir = stdin_dir.display()
             ))
         })?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = tokio::fs::set_permissions(&stdin_dir, std::fs::Permissions::from_mode(0o700))
-                .await;
-        }
+        use std::os::unix::fs::PermissionsExt;
+        let _ = tokio::fs::set_permissions(&stdin_dir, std::fs::Permissions::from_mode(0o700))
+            .await;
 
         let path = stdin_dir.join(&id);
         let mut file = OpenOptions::new()
@@ -423,11 +390,7 @@ async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult
             ))
         })?;
         drop(file);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).await;
-        }
+        let _ = tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).await;
 
         let rm = format!("{}rm", coreutils());
         command.arg(format!("--property=StandardInput=file:{}", path.display()));
@@ -462,7 +425,7 @@ async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult
             );
             command
                 .arg("--")
-                .arg(runner_path(&plan.target))
+                .arg(format!("{}xnode-manager", xnode_manager()))
                 .arg("--runner")
                 .args(runner_argv);
         }
@@ -483,7 +446,7 @@ async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult
             );
             command
                 .arg("--")
-                .arg(container::manager_path())
+                .arg(format!("{}xnode-manager", xnode_manager()))
                 .arg("--runner")
                 .args(runner_argv);
         }

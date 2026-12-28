@@ -1,7 +1,11 @@
+use clap::Args;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Args, Serialize, Deserialize, Default)]
 pub struct SecretOptions {
+    /// Include the decrypted secret values when listing.
+    #[arg(long, action = clap::ArgAction::SetTrue)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub get: Option<bool>,
 }
 

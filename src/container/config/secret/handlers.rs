@@ -1,48 +1,31 @@
-use actix_web::{Responder, get, post, web};
-use futures::StreamExt;
-use tokio_util::io::StreamReader;
+use std::path::PathBuf;
 
 use crate::{
-    cli::body::Body,
+    cli::registry::StreamBody,
     common::{
-        response::{ResponseResult, command_response, raw_body_response},
-        secret::SecretOptions,
+        response::{ResponseBody, ResponseResult},
+        secret::{self, SecretOptions},
     },
-    container::config::handlers::{secret_get_cli, secret_list_cli, secret_set_cli},
 };
 
-#[get("")]
-async fn secret_endpoint(
-    path: web::Path<String>,
-    options: web::Query<SecretOptions>,
-) -> ResponseResult<impl Responder> {
-    secret_list_cli(
-        &path.into_inner(),
-        options.into_inner().get.unwrap_or(false),
-    )
-    .await
-    .map(raw_body_response)
+use super::{Path as ModulePath, item::Path as ItemPath};
+
+fn base() -> PathBuf {
+    PathBuf::from("/config/xnode-config/secret")
 }
 
-#[get("/get")]
-async fn get_endpoint(path: web::Path<(String, String)>) -> ResponseResult<impl Responder> {
-    let (container, secret) = path.into_inner();
-    secret_get_cli(&container, &secret)
-        .await
-        .map(raw_body_response)
+#[xnode_manager_macros::get("")]
+pub async fn list(path: ModulePath, query: SecretOptions) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    secret::list_response(base(), query).await
 }
 
-#[post("/set")]
-async fn set_endpoint(
-    path: web::Path<(String, String)>,
-    payload: web::Payload,
-) -> ResponseResult<impl Responder> {
-    let (container, secret) = path.into_inner();
-    let stream = payload.map(|chunk| {
-        chunk.map_err(|e| std::io::Error::other(format!("Could not read request body: {e}")))
-    });
-    let body = Body::Stream(Box::pin(StreamReader::new(stream)));
-    secret_set_cli(&container, &secret, body)
-        .await
-        .map(command_response)
+#[xnode_manager_macros::get("get")]
+pub async fn get(path: ItemPath) -> ResponseResult<ResponseBody> {
+    secret::get_response(base().join(&path.secret)).await
+}
+
+#[xnode_manager_macros::post("set")]
+pub async fn set(path: ItemPath, body: StreamBody) -> ResponseResult<ResponseBody> {
+    secret::set_response(base().join(&path.secret), body.0).await
 }

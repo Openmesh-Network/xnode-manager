@@ -1,44 +1,34 @@
-use actix_web::{Responder, post};
 use tokio::process::Command;
 
 use crate::{
-    cli::post as cli_post,
     common::{
         command::execute_command_simple,
         env::systemd,
-        response::{ResponseError, ResponseResult, command_response},
+        response::{ResponseError, ResponseBody, ResponseResult},
     },
-    host::power::cli::PowerCommand,
 };
 
-pub async fn off_cli() -> ResponseResult<String> {
-    cli_post(None, ["host", "power", "off"], Default::default()).await
+use super::Path as ModulePath;
+
+#[xnode_manager_macros::post("off")]
+pub async fn off(path: ModulePath) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    run("poweroff").await
 }
 
-pub async fn reboot_cli() -> ResponseResult<String> {
-    cli_post(None, ["host", "power", "reboot"], Default::default()).await
+#[xnode_manager_macros::post("reboot")]
+pub async fn reboot(path: ModulePath) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    run("reboot").await
 }
 
-#[post("/off")]
-async fn off_endpoint() -> ResponseResult<impl Responder> {
-    off_cli().await.map(command_response)
-}
-
-#[post("/reboot")]
-async fn reboot_endpoint() -> ResponseResult<impl Responder> {
-    reboot_cli().await.map(command_response)
-}
-
-pub async fn dispatch(power: &PowerCommand) -> ResponseResult<Vec<u8>> {
+async fn run(action: &str) -> ResponseResult<ResponseBody> {
     let mut command = Command::new(format!("{}systemctl", systemd()));
-    command.arg(match power {
-        PowerCommand::Off => "poweroff",
-        PowerCommand::Reboot => "reboot",
-    });
+    command.arg(action);
 
     execute_command_simple(command, None::<Vec<u8>>)
         .await
         .map_err(|e| ResponseError::new(format!("Could not change power state: {e}")))?;
 
-    Ok(vec![])
+    Ok(ResponseBody::empty())
 }

@@ -25,32 +25,46 @@
           # copy the dynamic loader and all shared libraries next to the binary
           # and resolve them relative to it instead of through absolute store
           # paths.
-          override.package.common = {
-            nativeBuildInputs = [ pkgs.patchelf pkgs.binutils ];
-            postInstall = ''
-              mkdir -p "$out/lib"
+          override.package.crane = {
+            buildPackage = {
+              nativeBuildInputs = [ pkgs.patchelf pkgs.binutils ];
+              postInstall = ''
+                # crane's install hook installs read-only files and directories.
+                chmod u+w "$out/bin/xnode-manager"
+                mkdir -p "$out/lib"
+                chmod u+w "$out/lib"
 
-              binary="$out/bin/xnode-manager"
-              interpreter="$(patchelf --print-interpreter "$binary")"
-              loader="$(basename "$interpreter")"
-              cp -L "$interpreter" "$out/lib/$loader"
+                binary="$out/bin/xnode-manager"
+                interpreter="$(patchelf --print-interpreter "$binary")"
+                loader="$(basename "$interpreter")"
 
-              for library in $(ldd "$binary" | awk '/=> \// { print $3 }'); do
-                cp -L "$library" "$out/lib/$(basename "$library")"
-              done
+                # glibc's self-relocating loader must be copied byte-for-byte;
+                # patching it corrupts _dl_start and segfaults at startup.
+                cat "$interpreter" > "$out/lib/$loader"
+                for library in $(ldd "$binary" | awk '/=> \// { print $3 }'); do
+                  cat "$library" > "$out/lib/$(basename "$library")"
+                done
+                chmod u+w "$out/lib"/*
 
-              # Kernel loads the ELF interpreter literally (no $ORIGIN expansion),
-              # so use the fixed shared path visible on host and in containers.
-              patchelf --set-interpreter "/run/xnode-shared/xnode-manager-pkg/lib/$loader" "$binary"
-              # Dynamic linker supports $ORIGIN; keep libs relative to the binary.
-              patchelf --set-rpath "\$ORIGIN/../lib" "$binary"
+                # Kernel loads the ELF interpreter literally (no $ORIGIN expansion),
+                # so use the fixed shared path visible on host and in containers.
+                patchelf --set-interpreter "/run/xnode-shared/xnode-manager-pkg/lib/$loader" "$binary"
+                # Dynamic linker supports $ORIGIN; keep libs relative to the binary.
+                patchelf --set-rpath "\$ORIGIN/../lib" "$binary"
 
-              for library in "$out/lib"/*; do
-                if readelf -d "$library" >/dev/null 2>&1; then
-                  patchelf --set-rpath "\$ORIGIN" "$library"
-                fi
-              done
-            '';
+                for library in "$out/lib"/*; do
+                  [ "$library" = "$out/lib/$loader" ] && continue
+                  if readelf -d "$library" >/dev/null 2>&1; then
+                    patchelf --set-rpath "\$ORIGIN" "$library"
+                  fi
+                done
+                cmp "$interpreter" "$out/lib/$loader"
+                chmod a+rx "$out/lib"/*
+              '';
+            };
+            # `craneArtifacts` reuses the package build args for the deps-only
+            # derivation, which has no binary to patch.
+            buildDepsOnly.postInstall = "";
           };
         };
       module = {
@@ -335,18 +349,7 @@
                 '';
               };
               does =
-                { value, service, ... }:
-                (service { environment.XNODE_MANAGER = "${value}/bin/"; })
-                // {
-                  systemd.tmpfiles.rules = [
-                    "d /run/xnode-shared 0755 root root -"
-                    "d /run/xnode-shared/xnode-manager-pkg 0755 root root -"
-                  ];
-                  fileSystems."/run/xnode-shared/xnode-manager-pkg" = {
-                    device = "${value}";
-                    options = [ "bind" "ro" ];
-                  };
-                };
+                { value, service, ... }: service { environment.XNODE_MANAGER = "${value}/bin/"; };
             };
 
             buildBase = {

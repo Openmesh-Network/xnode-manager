@@ -1,8 +1,13 @@
+use clap::Args;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Args, Serialize, Deserialize, Default)]
 pub struct CpuOptions {
+    #[arg(long, action = clap::ArgAction::SetTrue)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub info: Option<bool>,
+    #[arg(long, action = clap::ArgAction::SetTrue)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub usage: Option<bool>,
 }
 

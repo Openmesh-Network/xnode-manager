@@ -1,5 +1,6 @@
 use std::{collections::HashMap, fmt::Display};
 
+use clap::Args;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -129,8 +130,10 @@ pub struct Permission {
     pub extra_args: Option<Vec<String>>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Args, Serialize, Deserialize)]
 pub struct SetQuery {
+    #[arg(long)]
     pub detect_changes: Option<bool>,
+    #[arg(long)]
     pub allow_restart: Option<bool>,
 }
