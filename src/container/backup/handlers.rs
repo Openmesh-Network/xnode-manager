@@ -9,7 +9,7 @@ use crate::common::{
     file::{ReadFolderOptions, create_folder, r#move, read_folder, shift},
     path::get_scoped_path,
     process::{SystemCtlCommand, execute},
-    response::{ResponseBody, ResponseError, ResponseResult, json_bytes},
+    response::{ResponseBody, ResponseError, ResponseResult, TypedResponseError, json_bytes},
 };
 
 use super::super::handlers::ensure_initialized;
@@ -43,13 +43,29 @@ async fn list_bytes(name: &str) -> ResponseResult<Vec<u8>> {
     ensure_initialized(name).await?;
     let scope = ["container", name];
     let path = get_scoped_path(&scope, &["backup"]);
-    let items = read_folder(path, &ReadFolderOptions::default()).await?;
-    json_bytes(
-        &items
-            .into_iter()
-            .map(|item| Backup { id: item.name })
-            .collect::<Vec<_>>(),
-    )
+    let items = match read_folder(path, &ReadFolderOptions::default()).await {
+        Ok(items) => items,
+        Err(error)
+            if matches!(
+                &error.typed_error,
+                Some(TypedResponseError::PathNotFound { .. })
+            ) =>
+        {
+            Vec::new()
+        }
+        Err(error) => return Err(error),
+    };
+
+    let mut backups = Vec::with_capacity(items.len());
+    for item in items {
+        let path = get_scoped_path(&scope, &["backup", item.name.as_str()]);
+        let partial = !subvolume::is_read_only(path).await?;
+        backups.push(Backup {
+            id: item.name,
+            partial,
+        });
+    }
+    json_bytes(&backups)
 }
 
 async fn create_backup(name: &str, backup: &str) -> ResponseResult<()> {

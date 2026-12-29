@@ -1,3 +1,4 @@
+use actix_web::http::StatusCode;
 use futures::future::join_all;
 use tokio::process::Command;
 
@@ -155,7 +156,11 @@ pub async fn status(
     let process = process.as_ref();
 
     let mut command = Command::new(format!("{}systemctl", systemd()));
-    command.args(["show", process, "--property=SubState,ExecMainStatus"]);
+    command.args([
+        "show",
+        process,
+        "--property=LoadState,ActiveState,SubState,Result,ExecMainCode,ExecMainStartTimestamp,ExecMainExitTimestamp,ExecMainStatus",
+    ]);
     if let Some(machine) = &machine {
         command.args(["--machine", machine.as_ref()]);
     }
@@ -179,18 +184,26 @@ pub async fn status(
         ))
     })?;
 
-    let mut running = None;
+    let mut load_state = None;
+    let mut active_state = None;
+    let mut sub_state = None;
+    let mut result = None;
+    let mut exec_main_code = None;
+    let mut exec_main_start_timestamp = None;
+    let mut exec_main_exit_timestamp = None;
     let mut exit_code = None;
 
     for line in output_str.trim_end().split("\n") {
         if let Some((property, value)) = line.split_once("=") {
             match property {
-                "SubState" => {
-                    running = Some(value == "running" || value == "start");
-                }
-                "ExecMainStatus" => {
-                    exit_code = Some(value.parse());
-                }
+                "LoadState" => load_state = Some(value),
+                "ActiveState" => active_state = Some(value),
+                "SubState" => sub_state = Some(value),
+                "Result" => result = Some(value),
+                "ExecMainCode" => exec_main_code = Some(value),
+                "ExecMainStartTimestamp" => exec_main_start_timestamp = Some(value),
+                "ExecMainExitTimestamp" => exec_main_exit_timestamp = Some(value),
+                "ExecMainStatus" => exit_code = Some(value.parse::<i32>()),
                 property => {
                     log::warn!(
                         "Status of process {process} of {machine_str} contains unexpected property {property}: {line}"
@@ -204,29 +217,68 @@ pub async fn status(
         }
     }
 
-    Ok(Status {
-        running: match running {
-            Some(running) => running,
-            None => {
-                return Err(ResponseError::new(format!(
-                    "Status of {process} of {machine_str} does not contain running property"
-                )));
+    let missing = |property: &str| {
+        ResponseError::new(format!(
+            "Status of {process} of {machine_str} does not contain {property} property"
+        ))
+    };
+    let load_state = load_state.ok_or_else(|| missing("LoadState"))?;
+    if load_state == "not-found" {
+        return Err(ResponseError::new(format!(
+            "Process {process} of {machine_str} was not found"
+        ))
+        .set_status(StatusCode::NOT_FOUND));
+    }
+
+    let active_state = active_state.ok_or_else(|| missing("ActiveState"))?;
+    let sub_state = sub_state.ok_or_else(|| missing("SubState"))?;
+    let result = result.ok_or_else(|| missing("Result"))?;
+    let exec_main_code = exec_main_code.ok_or_else(|| missing("ExecMainCode"))?;
+    let has_started = !exec_main_start_timestamp
+        .ok_or_else(|| missing("ExecMainStartTimestamp"))?
+        .is_empty();
+    let has_exited = !exec_main_exit_timestamp
+        .ok_or_else(|| missing("ExecMainExitTimestamp"))?
+        .is_empty();
+    let has_exit_code = matches!(exec_main_code, "1" | "exit");
+    let exit_code = exit_code
+        .ok_or_else(|| missing("ExecMainStatus"))?
+        .map_err(|e| {
+            ResponseError::new(format!(
+                "Status of {process} of {machine_str} contains invalid ExecMainStatus property: {e}"
+            ))
+        })?;
+    let error = || Status::Error {
+        exit_code: (has_exited && has_exit_code).then_some(exit_code),
+    };
+
+    let status = if active_state == "failed" || sub_state == "failed" {
+        error()
+    } else if sub_state == "exited" {
+        if result == "success" {
+            Status::Success
+        } else {
+            error()
+        }
+    } else if sub_state == "dead" {
+        if result == "success" {
+            if has_started && has_exited {
+                Status::Success
+            } else {
+                Status::Pending
             }
-        },
-        exit_code: match exit_code {
-            Some(Ok(exit_code)) => exit_code,
-            Some(Err(e)) => {
-                return Err(ResponseError::new(format!(
-                    "Status of {process} of {machine_str} contains invalid exit_code property: {e}"
-                )));
-            }
-            None => {
-                return Err(ResponseError::new(format!(
-                    "Status of {process} of {machine_str} does not contain exit_code property"
-                )));
-            }
-        },
-    })
+        } else if result.is_empty() {
+            Status::Pending
+        } else {
+            error()
+        }
+    } else if sub_state == "running" || sub_state == "start" || active_state == "deactivating" {
+        Status::Running
+    } else {
+        Status::Pending
+    };
+
+    Ok(status)
 }
 
 pub async fn logs(

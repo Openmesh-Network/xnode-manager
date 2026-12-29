@@ -1,6 +1,6 @@
-use std::{fmt::Display, str::FromStr};
+use std::fmt::Display;
 
-use clap::Args;
+use clap::{Args, ValueEnum};
 use serde::{Deserialize, Serialize};
 
 #[derive(Args, Serialize, Deserialize, Default)]
@@ -35,10 +35,12 @@ pub struct Info {
     pub description: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
-pub struct Status {
-    pub running: bool,
-    pub exit_code: u8,
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Status {
+    Pending,
+    Running,
+    Success,
+    Error { exit_code: Option<i32> },
 }
 
 #[derive(Args, Serialize, Deserialize)]
@@ -74,38 +76,16 @@ pub struct Log {
     pub level: LogLevel,
 }
 
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, ValueEnum, Serialize, Deserialize, PartialEq, Eq)]
 pub enum LogLevel {
+    #[value(name = "Error")]
     Error,
+    #[value(name = "Warn")]
     Warn,
+    #[value(name = "Info")]
     Info,
+    #[value(name = "Unknown")]
     Unknown,
-}
-
-impl Display for LogLevel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            LogLevel::Error => f.write_str("error"),
-            LogLevel::Warn => f.write_str("warn"),
-            LogLevel::Info => f.write_str("info"),
-            LogLevel::Unknown => f.write_str("unknown"),
-        }
-    }
-}
-
-impl FromStr for LogLevel {
-    type Err = String;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "error" => Ok(LogLevel::Error),
-            "warn" => Ok(LogLevel::Warn),
-            "info" => Ok(LogLevel::Info),
-            "unknown" => Ok(LogLevel::Unknown),
-            other => Err(format!("Invalid log level {other}")),
-        }
-    }
 }
 
 #[derive(Serialize, Deserialize)]

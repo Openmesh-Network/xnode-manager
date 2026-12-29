@@ -71,3 +71,36 @@ pub async fn snapshot(
             ))
         })
 }
+
+pub async fn is_read_only(path: impl AsRef<Path>) -> ResponseResult<bool> {
+    let path = path.as_ref();
+    let mut command = Command::new(format!("{}btrfs", btrfs()));
+    command
+        .args(["property", "get", "-t", "subvolume"])
+        .arg(path)
+        .arg("ro");
+
+    let output = execute_command_simple(command, None::<Vec<u8>>)
+        .await
+        .map_err(|e| {
+            ResponseError::new(format!(
+                "Could not get read-only property of {}: {e}",
+                path.display()
+            ))
+        })?;
+    let output = String::from_utf8(output).map_err(|e| {
+        ResponseError::new(format!(
+            "Read-only property of {} was not UTF-8: {e}",
+            path.display()
+        ))
+    })?;
+
+    match output.trim() {
+        "ro=true" => Ok(true),
+        "ro=false" => Ok(false),
+        other => Err(ResponseError::new(format!(
+            "Unexpected read-only property of {}: {other}",
+            path.display()
+        ))),
+    }
+}

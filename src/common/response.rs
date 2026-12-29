@@ -14,8 +14,32 @@ use tokio_util::io::ReaderStream;
 pub struct ResponseError {
     pub error: String,
     pub typed_error: Option<TypedResponseError>,
-    #[serde(skip)]
+    #[serde(
+        rename = "status_code",
+        default = "default_error_status",
+        serialize_with = "serialize_error_status",
+        deserialize_with = "deserialize_error_status"
+    )]
     status: StatusCode,
+}
+
+fn default_error_status() -> StatusCode {
+    StatusCode::INTERNAL_SERVER_ERROR
+}
+
+fn serialize_error_status<S>(status: &StatusCode, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    serializer.serialize_u16(status.as_u16())
+}
+
+fn deserialize_error_status<'de, D>(deserializer: D) -> Result<StatusCode, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let status = u16::deserialize(deserializer)?;
+    StatusCode::from_u16(status).map_err(serde::de::Error::custom)
 }
 
 impl ResponseError {
