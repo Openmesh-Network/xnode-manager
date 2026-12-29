@@ -108,7 +108,7 @@ pub async fn prepare_module() -> ResponseResult<()> {
     let items = read_folder(&path, &ReadFolderOptions::default()).await?;
     for item in items {
         if let Err(e) = execute(
-            Some(item.name.clone()),
+            None::<String>,
             format!("container@{}.service", item.name),
             crate::common::process::SystemCtlCommand::Start,
         )
