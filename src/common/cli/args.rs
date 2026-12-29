@@ -1,41 +1,23 @@
 use clap::Args;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Default, Args)]
+#[derive(Clone, Default, Args, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ScheduleArgs {
     /// Wait until this job unit has finished (any result).
-    #[arg(
-        long = "after-unit",
-        value_name = "ID",
-        global = true,
-        allow_hyphen_values = true
-    )]
+    #[arg(long, value_name = "ID", global = true, allow_hyphen_values = true)]
     pub after_unit: Vec<String>,
 
     /// Wait until this job unit has finished successfully.
-    #[arg(
-        long = "after-unit-success",
-        value_name = "ID",
-        global = true,
-        allow_hyphen_values = true
-    )]
+    #[arg(long, value_name = "ID", global = true, allow_hyphen_values = true)]
     pub after_unit_success: Vec<String>,
 
     /// Wait until this epoch timestamp, in systemd @<epoch> form.
-    #[arg(
-        long = "after-timestamp",
-        value_name = "@EPOCH",
-        global = true,
-        allow_hyphen_values = true
-    )]
+    #[arg(long, value_name = "@EPOCH", global = true, allow_hyphen_values = true)]
     pub after_timestamp: Option<String>,
 
     /// Custom unit id for a POST command. Must contain only [A-Za-z0-9_-].
-    #[arg(
-        long = "unit-id",
-        value_name = "ID",
-        global = true,
-        allow_hyphen_values = true
-    )]
+    #[arg(long, value_name = "ID", global = true, allow_hyphen_values = true)]
     pub unit_id: Option<String>,
 }
 

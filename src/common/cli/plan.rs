@@ -1,7 +1,4 @@
-use crate::common::{
-    command::{CommandAfter, CommandAfterCondition},
-    env::datadir,
-};
+use crate::common::env::datadir;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -93,24 +90,4 @@ pub fn post_plan(target: Target, envs: &[EnvKey], body: bool) -> Plan {
         after_timestamp: None,
         unit_id: None,
     }
-}
-
-pub fn schedule_from_after(after: Option<CommandAfter>) -> crate::cli::args::ScheduleArgs {
-    let mut schedule = crate::cli::args::ScheduleArgs {
-        after_unit: Vec::new(),
-        after_unit_success: Vec::new(),
-        after_timestamp: None,
-        unit_id: None,
-    };
-
-    match after {
-        Some(CommandAfter::Command { id, condition }) => match condition {
-            Some(CommandAfterCondition::Success) => schedule.after_unit_success.push(id),
-            _ => schedule.after_unit.push(id),
-        },
-        Some(CommandAfter::Date { date }) => schedule.after_timestamp = Some(format!("@{date}")),
-        None => {}
-    }
-
-    schedule
 }

@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     ffi::OsString,
     future::Future,
     marker::PhantomData,
@@ -22,10 +22,9 @@ use tokio_util::io::StreamReader;
 
 use super::{
     EnvKey, Kind, Plan, Target, args::ScheduleArgs as ArgsSchedule, body::Body, get, post,
-    schedule_from_after,
 };
 use crate::common::{
-    command::{CommandAfter, ResponseCommand},
+    command::ResponseCommand,
     response::{ResponseBody, ResponseError, ResponseResult, raw_body_response},
 };
 
@@ -64,8 +63,13 @@ pub trait EndpointQuery:
     }
 
     fn from_http(req: &HttpRequest) -> ResponseResult<Self> {
-        Self::deserialize(FormMap::parse(req.query_string()))
-            .map_err(|e| ResponseError::new(e.to_string()))
+        let (query, _) = FormMap::parse(req.query_string()).partition();
+        let allowed = <Self as clap::Args>::augment_args(Command::new("query"))
+            .get_arguments()
+            .map(|arg| arg.get_id().as_str().replace('-', "_"))
+            .collect::<HashSet<_>>();
+        query.reject_unknown(&allowed)?;
+        Self::deserialize(query).map_err(|e| ResponseError::new(e.to_string()))
     }
 
     fn to_cli(&self) -> Vec<OsString> {
@@ -158,6 +162,31 @@ impl FormMap {
             }
         }
         Self { entries }
+    }
+
+    fn partition(self) -> (Self, Self) {
+        let mut endpoint = Vec::new();
+        let mut schedule = Vec::new();
+        for entry in self.entries {
+            if matches!(
+                entry.0.as_str(),
+                "after_unit" | "after_unit_success" | "after_timestamp" | "unit_id"
+            ) {
+                schedule.push(entry);
+            } else {
+                endpoint.push(entry);
+            }
+        }
+        (Self { entries: endpoint }, Self { entries: schedule })
+    }
+
+    fn reject_unknown(&self, allowed: &HashSet<String>) -> ResponseResult<()> {
+        for (key, _) in &self.entries {
+            if !allowed.contains(key) {
+                return Err(ResponseError::new(format!("Unknown query parameter {key}")));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -384,11 +413,6 @@ impl BodyKind {
 pub trait EndpointBody: 'static {
     const KIND: BodyKind;
 
-    /// Optional scheduling options read from an HTTP JSON body (CommandOptions).
-    fn schedule(&self) -> ArgsSchedule {
-        ArgsSchedule::default()
-    }
-
     fn read_cli() -> impl Future<Output = ResponseResult<Self>>
     where
         Self: Sized;
@@ -425,21 +449,15 @@ impl EndpointBody for NoBody {
 struct JsonEnvelope<T> {
     #[serde(flatten)]
     data: T,
-    #[serde(default)]
-    after: Option<CommandAfter>,
 }
 
-pub struct JsonBody<T>(pub T, Option<CommandAfter>);
+pub struct JsonBody<T>(pub T);
 
 impl<T> EndpointBody for JsonBody<T>
 where
     T: DeserializeOwned + Serialize + Send + 'static,
 {
     const KIND: BodyKind = BodyKind::Json;
-
-    fn schedule(&self) -> ArgsSchedule {
-        schedule_from_after(self.1.clone())
-    }
 
     async fn read_cli() -> ResponseResult<Self> {
         let mut bytes = Vec::new();
@@ -449,7 +467,7 @@ where
             .map_err(|e| ResponseError::new(format!("Could not read stdin: {e}")))?;
         let envelope: JsonEnvelope<T> = serde_json::from_slice(&bytes)
             .map_err(|e| ResponseError::new(format!("Could not parse stdin JSON: {e}")))?;
-        Ok(Self(envelope.data, envelope.after))
+        Ok(Self(envelope.data))
     }
 
     async fn read_http(_req: &HttpRequest, mut payload: web::Payload) -> ResponseResult<Self> {
@@ -460,7 +478,7 @@ where
         }
         let envelope: JsonEnvelope<T> = serde_json::from_slice(&bytes)
             .map_err(|e| ResponseError::new(format!("Could not parse request JSON: {e}")))?;
-        Ok(Self(envelope.data, envelope.after))
+        Ok(Self(envelope.data))
     }
 
     fn into_body(self) -> ResponseResult<Body> {
@@ -470,17 +488,13 @@ where
     }
 }
 
-pub struct OptionsBody(Option<CommandAfter>);
+pub struct OptionsBody;
 
 impl EndpointBody for OptionsBody {
     const KIND: BodyKind = BodyKind::None;
 
-    fn schedule(&self) -> ArgsSchedule {
-        schedule_from_after(self.0.clone())
-    }
-
     async fn read_cli() -> ResponseResult<Self> {
-        Ok(Self(None))
+        Ok(Self)
     }
 
     async fn read_http(_req: &HttpRequest, mut payload: web::Payload) -> ResponseResult<Self> {
@@ -490,11 +504,11 @@ impl EndpointBody for OptionsBody {
             bytes.extend_from_slice(&chunk);
         }
         if bytes.is_empty() {
-            return Ok(Self(None));
+            return Ok(Self);
         }
-        let options: crate::common::command::CommandOptions = serde_json::from_slice(&bytes)
+        serde_json::from_slice::<crate::common::command::CommandOptions>(&bytes)
             .map_err(|e| ResponseError::new(format!("Could not parse request JSON: {e}")))?;
-        Ok(Self(options.after))
+        Ok(Self)
     }
 
     fn into_body(self) -> ResponseResult<Body> {
@@ -840,9 +854,9 @@ where
     }
 
     let query = E::Query::from_http(&req)?;
-    let unit_id = url::form_urlencoded::parse(req.query_string().as_bytes())
-        .find(|(key, _)| key == "unit_id")
-        .map(|(_, value)| value.into_owned());
+    let (_, schedule_query) = FormMap::parse(req.query_string()).partition();
+    let query_schedule = <ArgsSchedule as serde::Deserialize>::deserialize(schedule_query)
+        .map_err(|e| ResponseError::new(format!("Could not parse scheduling query: {e}")))?;
     let body = E::Body::read_http(&req, payload).await?;
 
     let mut argv: Vec<OsString> = Vec::new();
@@ -858,7 +872,7 @@ where
 
     match E::KIND {
         Kind::Get => {
-            if unit_id.is_some() {
+            if !query_schedule.is_empty() {
                 return Err(ResponseError::new(
                     "Scheduling options are only available on POST commands.",
                 ));
@@ -867,9 +881,7 @@ where
             Ok(raw_body_response(response).respond_to(&req))
         }
         Kind::Post => {
-            let mut schedule = body.schedule();
-            schedule.unit_id = unit_id;
-            let id = post(body.into_body()?, argv, schedule).await?;
+            let id = post(body.into_body()?, argv, query_schedule).await?;
             Ok(HttpResponse::Ok().json(ResponseCommand { id }))
         }
     }

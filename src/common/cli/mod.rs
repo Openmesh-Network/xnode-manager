@@ -9,7 +9,7 @@ use std::ffi::OsString;
 
 use clap::FromArgMatches;
 
-pub use plan::{EnvKey, Kind, Plan, Target, get_plan, post_plan, schedule_from_after};
+pub use plan::{EnvKey, Kind, Plan, Target, get_plan, post_plan};
 pub use registry::CliRegistry;
 pub use wrap::{get, get_bytes, post, print_error};
 
