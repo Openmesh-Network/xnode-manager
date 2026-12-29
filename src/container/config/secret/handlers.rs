@@ -1,65 +1,31 @@
-use actix_web::{Responder, get, post, web};
+use std::path::PathBuf;
 
 use crate::{
+    cli::registry::StreamBody,
     common::{
-        file::{create_folder, shift},
-        path::get_scoped_path,
-        response::{ResponseResult, json_response, raw_response},
-        secret::{self, SecretOptions, list},
+        response::{ResponseBody, ResponseResult},
+        secret::{self, SecretOptions},
     },
-    container::handlers::{config_dir, ensure_initialized, machine},
 };
 
-#[get("")]
-async fn secret_endpoint(
-    path: web::Path<String>,
-    options: web::Query<SecretOptions>,
-) -> ResponseResult<impl Responder> {
-    let container = path.into_inner();
-    let options = options.into_inner();
+use super::{Path as ModulePath, item::Path as ItemPath};
 
-    let scope = ["container", &container];
-    let host_path = get_scoped_path(&scope, &["data", "config", "xnode-config", "secret"]);
-    let machine_path = config_dir().join("xnode-config").join("secret");
-    list(&host_path, &machine_path, machine(&container), options)
-        .await
-        .map(json_response)
+fn base() -> PathBuf {
+    PathBuf::from("/config/xnode-config/secret")
 }
 
-#[get("/get")]
-async fn get_endpoint(path: web::Path<(String, String)>) -> ResponseResult<impl Responder> {
-    let (container, secret) = path.into_inner();
-    get(&container, &secret).await.map(raw_response)
+#[xnode_manager_macros::get("")]
+pub async fn list(path: ModulePath, query: SecretOptions) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    secret::list_response(base(), query).await
 }
 
-#[post("/set")]
-async fn set_endpoint(
-    path: web::Path<(String, String)>,
-    data: web::Bytes,
-) -> ResponseResult<impl Responder> {
-    let (container, secret) = path.into_inner();
-    ensure_initialized(&container).await?;
-
-    let scope = ["container", &container];
-    let host_path = get_scoped_path(&scope, &["data", "config", "xnode-config", "secret"]);
-    {
-        create_folder(&host_path).await?;
-        shift(&host_path, "foreign").await?;
-    }
-
-    let machine_path = config_dir()
-        .join("xnode-config")
-        .join("secret")
-        .join(&secret);
-    secret::set(&machine_path, &data, machine(container))
-        .await
-        .map(raw_response)
+#[xnode_manager_macros::get("get")]
+pub async fn get(path: ItemPath) -> ResponseResult<ResponseBody> {
+    secret::get_response(base().join(&path.secret)).await
 }
 
-async fn get(container: impl AsRef<str>, secret: impl AsRef<str>) -> ResponseResult<Vec<u8>> {
-    let path = config_dir()
-        .join("xnode-config")
-        .join("secret")
-        .join(secret.as_ref());
-    secret::get(&path, machine(container)).await
+#[xnode_manager_macros::post("set")]
+pub async fn set(path: ItemPath, body: StreamBody) -> ResponseResult<ResponseBody> {
+    secret::set_response(base().join(&path.secret), body.0).await
 }

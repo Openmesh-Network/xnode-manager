@@ -1,5 +1,5 @@
-mod handlers;
-mod models;
+pub mod handlers;
+pub mod models;
 
 pub use handlers::*;
 pub use models::*;

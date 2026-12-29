@@ -2,11 +2,10 @@ use std::path::PathBuf;
 
 use crate::common::path::get_scoped_path;
 
-pub fn machine() -> Option<String> {
-    None
+pub fn config_dir() -> PathBuf {
+    get_scoped_path(&["host"], &["config"])
 }
 
-pub fn config_dir() -> PathBuf {
-    let scope = ["host"];
-    get_scoped_path(&scope, &["config"])
+pub fn result_link() -> PathBuf {
+    get_scoped_path(&["host"], &["new-result"])
 }

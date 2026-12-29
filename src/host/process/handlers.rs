@@ -1,77 +1,54 @@
-use actix_web::{Responder, get, post, web};
-
 use crate::{
     common::{
-        process::{
-            LogQuery, ProcessOptions, SystemCtlCommand, execute, info, list, logs, status, usage,
-        },
-        response::{ResponseResult, json_response, raw_response},
+        process::{LogQuery, ProcessOptions, SystemCtlCommand, handlers as process_handlers},
+        response::{ResponseBody, ResponseResult},
     },
-    host::handlers::machine,
 };
 
-#[get("")]
-async fn process_endpoint(options: web::Query<ProcessOptions>) -> ResponseResult<impl Responder> {
-    let options = options.into_inner();
+use super::{Path as ModulePath, item::Path as ItemPath};
 
-    list(machine(), options).await.map(json_response)
+#[xnode_manager_macros::get("")]
+pub async fn list(path: ModulePath, query: ProcessOptions) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    process_handlers::list_response(query).await
 }
 
-#[get("/info")]
-async fn info_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let process = path.into_inner();
-    info(machine(), &process).await.map(json_response)
+#[xnode_manager_macros::get("info")]
+pub async fn info(path: ItemPath) -> ResponseResult<ResponseBody> {
+    process_handlers::info_response(&path.process).await
 }
 
-#[get("/status")]
-async fn status_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let process = path.into_inner();
-    status(machine(), &process).await.map(json_response)
+#[xnode_manager_macros::get("status")]
+pub async fn status(path: ItemPath) -> ResponseResult<ResponseBody> {
+    process_handlers::status_response(&path.process).await
 }
 
-#[get("/logs")]
-async fn logs_endpoint(
-    path: web::Path<String>,
-    query: web::Query<LogQuery>,
-) -> ResponseResult<impl Responder> {
-    let process = path.into_inner();
-    logs(machine(), &process, &query).await.map(json_response)
+#[xnode_manager_macros::get("usage")]
+pub async fn usage(path: ItemPath) -> ResponseResult<ResponseBody> {
+    process_handlers::usage_response(&path.process).await
 }
 
-#[get("/usage")]
-async fn usage_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let process = path.into_inner();
-    usage(machine(), &process).await.map(json_response)
+#[xnode_manager_macros::get("logs")]
+pub async fn logs(path: ItemPath, query: LogQuery) -> ResponseResult<ResponseBody> {
+    process_handlers::logs_response(&path.process, &query).await
 }
 
-#[post("/start")]
-async fn start_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let process = path.into_inner();
-    execute(machine(), &process, SystemCtlCommand::Start)
-        .await
-        .map(raw_response)
+#[xnode_manager_macros::post("start")]
+pub async fn start(path: ItemPath) -> ResponseResult<ResponseBody> {
+    process_handlers::execute_response(&path.process, SystemCtlCommand::Start).await
 }
 
-#[post("/stop")]
-async fn stop_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let process = path.into_inner();
-    execute(machine(), &process, SystemCtlCommand::Stop)
-        .await
-        .map(raw_response)
+#[xnode_manager_macros::post("stop")]
+pub async fn stop(path: ItemPath) -> ResponseResult<ResponseBody> {
+    process_handlers::execute_response(&path.process, SystemCtlCommand::Stop).await
 }
 
-#[post("/restart")]
-async fn restart_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let process = path.into_inner();
-    execute(machine(), &process, SystemCtlCommand::Restart)
-        .await
-        .map(raw_response)
+#[xnode_manager_macros::post("restart")]
+pub async fn restart(path: ItemPath) -> ResponseResult<ResponseBody> {
+    process_handlers::execute_response(&path.process, SystemCtlCommand::Restart).await
 }
 
-#[post("/reload")]
-async fn reload_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let process = path.into_inner();
-    execute(machine(), &process, SystemCtlCommand::ReloadOrRestart)
-        .await
-        .map(raw_response)
+#[xnode_manager_macros::post("reload")]
+pub async fn reload(path: ItemPath) -> ResponseResult<ResponseBody> {
+    process_handlers::execute_response(&path.process, SystemCtlCommand::ReloadOrRestart).await
 }

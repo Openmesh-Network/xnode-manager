@@ -1,76 +1,64 @@
 use std::{
     net::{Ipv4Addr, Ipv6Addr},
-    path::Path,
+    path::Path as FsPath,
 };
 
-use actix_web::{Responder, get, web};
-use futures::future::join_all;
 use tokio::process::Command;
 
-use crate::common::{
-    command::execute_command_simple,
-    env::systemd,
-    file::{ReadFolderOptions, read_file, read_folder},
-    response::{ResponseError, ResponseResult, json_response},
-    string::escaped_utf8_from_bytes,
+use crate::{
+    cli::registry::NoQuery,
+    common::{
+        command::execute_command_simple,
+        env::systemd,
+        file::{ReadFolderOptions, read_file, read_folder},
+        response::{ResponseBody, ResponseError, ResponseResult, json_body},
+        string::escaped_utf8_from_bytes,
+    },
 };
 
-use super::models::{Address, Info, Network, NetworkCtlStatus, NetworkOptions, Usage};
+use super::{
+    Path as ModulePath,
+    item::Path as ItemPath,
+    models::{Address, Info, Network, NetworkCtlStatus, NetworkOptions, Usage},
+};
 
-#[get("")]
-async fn memory_endpoint(options: web::Query<NetworkOptions>) -> ResponseResult<impl Responder> {
-    let options = options.into_inner();
-
-    let path = "/sys/class/net";
-    let networks = read_folder(path, &ReadFolderOptions::default())
-        .await
-        .map(|items| {
-            items
-                .into_iter()
-                .map(|item| item.name)
-                .collect::<Vec<String>>()
-        })?;
-
-    let mut items = vec![];
-
-    for network in networks {
-        let get = async move {
-            let mut network_info = None;
-            if options.info.unwrap_or(false) {
-                network_info = info(&network).await.ok();
-            }
-
-            let mut network_usage = None;
-            if options.usage.unwrap_or(false) {
-                network_usage = usage(&network).await.ok();
-            }
-
-            Network {
-                id: network,
-                info: network_info,
-                usage: network_usage,
-            }
+#[xnode_manager_macros::get("")]
+pub async fn list(path: ModulePath, query: NetworkOptions) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    let mut networks = Vec::new();
+    for id in list_network_ids().await? {
+        let info_value = if query.info.unwrap_or(false) {
+            read_info(&id).await.ok()
+        } else {
+            None
         };
-
-        items.push(get);
+        let usage_value = if query.usage.unwrap_or(false) {
+            read_usage(&id).await.ok()
+        } else {
+            None
+        };
+        networks.push(Network {
+            id,
+            info: info_value,
+            usage: usage_value,
+        });
     }
-
-    Ok(json_response(join_all(items).await))
+    json_body(&networks)
 }
 
-#[get("/info")]
-async fn info_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let network = path.into_inner();
-    info(&network).await.map(json_response)
+#[xnode_manager_macros::get("info")]
+pub async fn info(path: ItemPath, query: NoQuery) -> ResponseResult<ResponseBody> {
+    let _ = query;
+    json_body(&read_info(&path.network).await?)
 }
 
-#[get("/usage")]
-async fn usage_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let network = path.into_inner();
-    usage(&network).await.map(json_response)
+#[xnode_manager_macros::get("usage")]
+pub async fn usage(path: ItemPath, query: NoQuery) -> ResponseResult<ResponseBody> {
+    let _ = query;
+    json_body(&read_usage(&path.network).await?)
 }
 
-async fn info(network: impl AsRef<str>) -> ResponseResult<Info> {
+pub async fn read_info(network: impl AsRef<str>) -> ResponseResult<Info> {
     let network = network.as_ref();
 
     let mut command = Command::new(format!("{}networkctl", systemd()));
@@ -85,20 +73,20 @@ async fn info(network: impl AsRef<str>) -> ResponseResult<Info> {
         ))
     })?;
 
-    let info = serde_json::from_str::<NetworkCtlStatus>(&output_str).map_err(|e| {
+    let status = serde_json::from_str::<NetworkCtlStatus>(&output_str).map_err(|e| {
         ResponseError::new(format!(
             "Info of {network} could not be parsed to expected format: {e}. Input: {output_str}"
         ))
     })?;
 
     Ok(Info {
-        mac: info
+        mac: status
             .HardwareAddress
             .into_iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<Vec<_>>()
             .join(":"),
-        addresses: info
+        addresses: status
             .Addresses
             .iter()
             .filter_map(|address| match address.Family {
@@ -130,10 +118,10 @@ async fn info(network: impl AsRef<str>) -> ResponseResult<Info> {
     })
 }
 
-async fn usage(network: impl AsRef<str>) -> ResponseResult<Usage> {
+pub async fn read_usage(network: impl AsRef<str>) -> ResponseResult<Usage> {
     let network = network.as_ref();
 
-    let path = Path::new("/sys/class/net").join(network).join("statistics");
+    let path = FsPath::new("/sys/class/net").join(network).join("statistics");
 
     let rx = read_file(path.join("rx_bytes"))
         .await
@@ -153,4 +141,12 @@ async fn usage(network: impl AsRef<str>) -> ResponseResult<Usage> {
         received: rx,
         transmitted: tx,
     })
+}
+
+async fn list_network_ids() -> ResponseResult<Vec<String>> {
+    Ok(read_folder("/sys/class/net", &ReadFolderOptions::default())
+        .await?
+        .into_iter()
+        .map(|item| item.name)
+        .collect())
 }

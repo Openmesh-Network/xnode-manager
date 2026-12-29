@@ -5,20 +5,26 @@ use std::{
 };
 
 use futures::future::join_all;
-use tokio::{fs, process::Command};
+use tokio::{
+    fs,
+    io::{AsyncRead, AsyncReadExt},
+    process::Command,
+};
 
 use crate::common::{
     btrfs::filesystem::du,
     command::execute_command_simple,
     env::systemd,
-    response::{ResponseError, ResponseResult, TypedResponseError},
+    response::{ResponseBody, ResponseError, ResponseResult, TypedResponseError, json_body, json_bytes},
     string::escaped_utf8_from_bytes,
 };
 
 use super::{
     ReadFolderOptions,
-    models::{FolderItem, Metadata, Size},
+    models::{FolderItem, Metadata, ReadFolderQuery, Size, SourceDestinationQuery},
 };
+
+use crate::cli::registry::StreamBody;
 
 pub async fn metadata(path: impl AsRef<Path>) -> ResponseResult<Metadata> {
     let path = path.as_ref();
@@ -99,10 +105,30 @@ pub async fn copy(source: impl AsRef<Path>, destination: impl AsRef<Path>) -> Re
     }
 }
 
+pub async fn read_file_stream(path: impl AsRef<Path>) -> ResponseResult<(fs::File, Option<u64>)> {
+    let path = path.as_ref();
+    let file = fs::File::open(path).await.map_err(|e| {
+        TypedResponseError::from_io(&e, path)
+            .map(ResponseError::typed)
+            .unwrap_or_else(|| {
+                ResponseError::new(format!(
+                    "Could not open file {path}: {e}",
+                    path = path.display()
+                ))
+            })
+    })?;
+    let content_length = match file.metadata().await {
+        Ok(meta) if meta.is_file() => Some(meta.len()),
+        _ => None,
+    };
+    Ok((file, content_length))
+}
+
 pub async fn read_file(path: impl AsRef<Path>) -> ResponseResult<Vec<u8>> {
     let path = path.as_ref();
-
-    fs::read(path).await.map_err(|e| {
+    let (mut file, _) = read_file_stream(path).await?;
+    let mut contents = Vec::new();
+    file.read_to_end(&mut contents).await.map_err(|e| {
         TypedResponseError::from_io(&e, path)
             .map(ResponseError::typed)
             .unwrap_or_else(|| {
@@ -111,16 +137,29 @@ pub async fn read_file(path: impl AsRef<Path>) -> ResponseResult<Vec<u8>> {
                     path = path.display()
                 ))
             })
-    })
+    })?;
+    Ok(contents)
 }
 
-pub async fn write_file(path: impl AsRef<Path>, content: impl AsRef<[u8]>) -> ResponseResult<()> {
+pub async fn write_file_stream<R>(path: impl AsRef<Path>, mut reader: R) -> ResponseResult<()>
+where
+    R: AsyncRead + Unpin,
+{
     let path = path.as_ref();
-
     if let Some(parent) = path.parent() {
         create_folder(parent).await?;
     }
-    fs::write(path, content).await.map_err(|e| {
+    let mut file = fs::File::create(path).await.map_err(|e| {
+        TypedResponseError::from_io(&e, path)
+            .map(ResponseError::typed)
+            .unwrap_or_else(|| {
+                ResponseError::new(format!(
+                    "Could not create file {path}: {e}",
+                    path = path.display()
+                ))
+            })
+    })?;
+    tokio::io::copy(&mut reader, &mut file).await.map_err(|e| {
         TypedResponseError::from_io(&e, path)
             .map(ResponseError::typed)
             .unwrap_or_else(|| {
@@ -129,7 +168,13 @@ pub async fn write_file(path: impl AsRef<Path>, content: impl AsRef<[u8]>) -> Re
                     path = path.display()
                 ))
             })
-    })
+    })?;
+    Ok(())
+}
+
+pub async fn write_file(path: impl AsRef<Path>, content: impl AsRef<[u8]>) -> ResponseResult<()> {
+    let cursor = std::io::Cursor::new(content.as_ref().to_vec());
+    write_file_stream(path, cursor).await
 }
 
 pub async fn remove_file(path: impl AsRef<Path>) -> ResponseResult<()> {
@@ -360,14 +405,60 @@ pub async fn shift(path: impl AsRef<Path>, range: impl AsRef<str>) -> ResponseRe
         })
 }
 
-pub fn remove_first_slash(string: &str) -> &str {
-    let mut chars = string.chars();
+pub async fn metadata_response(path: &str) -> ResponseResult<ResponseBody> {
+    json_body(&metadata(path).await?)
+}
 
-    if let Some(char) = chars.next()
-        && char != '/'
-    {
-        return string;
+pub async fn size_response(path: &str) -> ResponseResult<ResponseBody> {
+    json_body(&size(path).await?)
+}
+
+pub async fn read_file_response(path: &str) -> ResponseResult<ResponseBody> {
+    let (file, content_length) = read_file_stream(path).await?;
+    let mut body = ResponseBody::from_reader(file).with_content_type("application/octet-stream");
+    if let Some(content_length) = content_length {
+        body = body.with_content_length(content_length);
     }
+    Ok(body)
+}
 
-    chars.as_str()
+pub async fn read_folder_response(query: &ReadFolderQuery) -> ResponseResult<ResponseBody> {
+    json_body(&read_folder(&query.path, &query.options()).await?)
+}
+
+pub async fn read_link_response(path: &str) -> ResponseResult<ResponseBody> {
+    Ok(ResponseBody::bytes(json_bytes(
+        &read_link(path).await?.into_os_string(),
+    )?)
+    .with_content_type("application/json"))
+}
+
+pub async fn move_response(data: &SourceDestinationQuery) -> ResponseResult<ResponseBody> {
+    r#move(&data.source, &data.destination).await?;
+    Ok(ResponseBody::empty())
+}
+
+pub async fn copy_response(data: &SourceDestinationQuery) -> ResponseResult<ResponseBody> {
+    copy(&data.source, &data.destination).await?;
+    Ok(ResponseBody::empty())
+}
+
+pub async fn write_link_response(data: &SourceDestinationQuery) -> ResponseResult<ResponseBody> {
+    write_link(&data.source, &data.destination).await?;
+    Ok(ResponseBody::empty())
+}
+
+pub async fn remove_response(path: &str) -> ResponseResult<ResponseBody> {
+    remove(path).await?;
+    Ok(ResponseBody::empty())
+}
+
+pub async fn create_folder_response(path: &str) -> ResponseResult<ResponseBody> {
+    create_folder(path).await?;
+    Ok(ResponseBody::empty())
+}
+
+pub async fn write_file_response(path: &str, body: StreamBody) -> ResponseResult<ResponseBody> {
+    write_file_stream(path, body.0.into_reader()?).await?;
+    Ok(ResponseBody::empty())
 }

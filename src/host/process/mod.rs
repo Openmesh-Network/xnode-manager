@@ -1,20 +1,52 @@
-use actix_web::{dev::HttpServiceFactory, web};
+use crate::{
+    cli::{
+        EnvKey,
+        registry::{PathArgs, PathMap, Scope, required_path},
+    },
+    common::response::ResponseResult,
+};
 
 pub mod handlers;
 pub mod models;
 
-pub fn service() -> impl HttpServiceFactory {
-    web::scope("/process").configure(|cfg| {
-        cfg.service(handlers::process_endpoint);
-        cfg.service(web::scope("/{process}").configure(|cfg| {
-            cfg.service(handlers::info_endpoint);
-            cfg.service(handlers::status_endpoint);
-            cfg.service(handlers::logs_endpoint);
-            cfg.service(handlers::usage_endpoint);
-            cfg.service(handlers::start_endpoint);
-            cfg.service(handlers::stop_endpoint);
-            cfg.service(handlers::restart_endpoint);
-            cfg.service(handlers::reload_endpoint);
-        }));
-    })
+pub type Path = super::Path;
+
+pub fn register(scope: &mut Scope<Path>) {
+    scope
+        .env(EnvKey::Datadir)
+        .env(EnvKey::Systemd)
+        .env(EnvKey::Btrfs)
+        .env(EnvKey::Nix)
+        .endpoint(handlers::list)
+        .path_scope::<item::Path>("process", item::register);
 }
+
+pub mod item {
+    use super::*;
+
+    #[derive(Clone)]
+    pub struct Path {
+        pub process: String,
+    }
+
+    impl PathArgs for Path {
+        fn from_path_args(args: &PathMap) -> ResponseResult<Self> {
+            Ok(Self {
+                process: required_path(args, "process")?,
+            })
+        }
+    }
+
+    pub fn register(scope: &mut Scope<Path>) {
+        scope
+            .endpoint(super::handlers::info)
+            .endpoint(super::handlers::status)
+            .endpoint(super::handlers::usage)
+            .endpoint(super::handlers::logs)
+            .endpoint(super::handlers::start)
+            .endpoint(super::handlers::stop)
+            .endpoint(super::handlers::restart)
+            .endpoint(super::handlers::reload);
+    }
+}
+

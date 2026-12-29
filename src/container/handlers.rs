@@ -1,119 +1,107 @@
-use std::path::PathBuf;
-
-use actix_web::{Responder, get, post, web};
 use tokio::process::Command;
-
 use crate::{
     common::{
         btrfs::{quota, subvolume},
         command::execute_command_simple,
-        env::{build_base, datadir, default_permission, systemd},
-        file::{ReadFolderOptions, metadata, read_folder, shift, write_link},
-        nix,
+        env::{build_base, default_permission, systemd},
+        file::{metadata, write_link},
+        nix::copy as nix_copy,
         path::get_scope_root,
         process::{SystemCtlCommand, execute},
-        response::{
-            ResponseError, ResponseResult, TypedResponseError, json_response, raw_response,
-        },
+        response::{ResponseBody, ResponseError, ResponseResult, TypedResponseError, json_body},
     },
-    container::models::Container,
     host::permission::handlers::{get_permission, set_permission},
 };
 
-pub fn machine(container: impl AsRef<str>) -> Option<String> {
-    let container = container.as_ref();
-    Some(format!("{container}.container"))
+use super::{Path as ModulePath, item::Path as ItemPath};
+
+#[xnode_manager_macros::get("")]
+pub async fn list(path: ModulePath) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    let items = crate::common::file::read_folder(
+        crate::common::env::datadir().join("container"),
+        &crate::common::file::ReadFolderOptions::default(),
+    )
+    .await?;
+    json_body(
+        &items
+            .into_iter()
+            .map(|item| super::models::Container { id: item.name })
+            .collect::<Vec<_>>(),
+    )
 }
 
-pub fn config_dir() -> PathBuf {
-    "/config".into()
+#[xnode_manager_macros::post("create")]
+pub async fn create(path: ItemPath) -> ResponseResult<ResponseBody> {
+    create_impl(&path.container).await?;
+    Ok(ResponseBody::empty())
 }
 
-#[get("")]
-async fn container_endpoint() -> ResponseResult<impl Responder> {
-    let path = datadir().join("container");
-    read_folder(path, &ReadFolderOptions::default())
-        .await
-        .map(|items| {
-            items
-                .into_iter()
-                .map(|item| Container { id: item.name })
-                .collect::<Vec<Container>>()
-        })
-        .map(json_response)
+#[xnode_manager_macros::post("remove")]
+pub async fn remove(path: ItemPath) -> ResponseResult<ResponseBody> {
+    remove_impl(&path.container).await?;
+    Ok(ResponseBody::empty())
 }
 
-#[post("/create")]
-async fn create_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let container = path.into_inner();
+
+pub async fn create_impl(name: &str) -> ResponseResult<()> {
     let kind = "container";
-    let scope = [kind, &container];
+    let scope = [kind, name];
     let root = get_scope_root(&scope);
     let data_root = root.join("data");
+
     subvolume::create(&root).await?;
     quota::enable(&root).await?;
     subvolume::create(&data_root).await?;
 
-    let permission = get_permission(kind, &container).await.or_else(|e| {
-        if let Some(typed) = &e.typed_error
-            && matches!(typed, TypedResponseError::PathNotFound { path: _path })
-        {
-            // Replace file not found with default Permission
+    let permission = get_permission(kind, name).await.or_else(|e| {
+        if let Some(TypedResponseError::PathNotFound { path: _path }) = &e.typed_error {
             return Ok(default_permission().container);
         }
 
         Err(e)
     })?;
-    set_permission(permission, kind, &container, false, false).await?;
+    set_permission(permission, kind, name, false, false).await?;
 
-    let build_base = build_base().container;
-    nix::copy(&build_base, &data_root).await?;
+    let build_base = build_base()?.container;
+    nix_copy(&build_base, &data_root).await?;
     write_link(&build_base, data_root.join("new-result")).await?;
 
-    let mut first_install = Command::new(format!("{}systemd-run", systemd()));
-    first_install.args([
+    let mut command = Command::new(format!("{}systemd-run", systemd()));
+    command.args([
         "--pipe",
         "--quiet",
-        "--collect",
         "--property",
         "Type=oneshot",
         "--root-directory",
     ]);
-    first_install.arg(&data_root);
-    first_install.arg("/new-result/first-install");
-    execute_command_simple(first_install, None::<Vec<u8>>)
+    command.arg(&data_root).arg("/new-result/first-install");
+    execute_command_simple(command, None::<Vec<u8>>)
         .await
         .map_err(|e| ResponseError::new(format!("Could not perform first install: {e}")))?;
 
-    shift(&root, "foreign").await?;
+    crate::common::file::shift(&root, "foreign").await?;
 
     execute(
         None::<String>,
-        format!("container@{container}.service"),
+        format!("container@{name}.service"),
         SystemCtlCommand::Start,
     )
-    .await?;
-
-    Ok(raw_response(()))
+    .await
 }
 
-#[post("/remove")]
-async fn remove_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let container = path.into_inner();
-    ensure_initialized(&container).await?;
+pub async fn remove_impl(name: &str) -> ResponseResult<()> {
+    ensure_initialized(name).await?;
 
-    let scope = ["container", &container];
-    let root = get_scope_root(&scope);
+    let root = get_scope_root(&["container", name]);
 
     execute(
         None::<String>,
-        format!("container@{container}.service"),
+        format!("container@{name}.service"),
         SystemCtlCommand::Stop,
     )
     .await?;
-    subvolume::delete(&root).await?;
-
-    Ok(raw_response(()))
+    subvolume::delete(&root).await
 }
 
 pub async fn ensure_initialized(container: impl AsRef<str>) -> ResponseResult<()> {
@@ -124,9 +112,7 @@ pub async fn ensure_initialized(container: impl AsRef<str>) -> ResponseResult<()
         .await
         .map(|_metadata| ())
         .map_err(|e| {
-            if let Some(typed) = &e.typed_error
-                && matches!(typed, TypedResponseError::PathNotFound { path: _path })
-            {
+            if let Some(TypedResponseError::PathNotFound { path: _path }) = &e.typed_error {
                 ResponseError::new(format!("Container {container} hasn't been created yet."))
             } else {
                 e

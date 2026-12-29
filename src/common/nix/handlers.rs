@@ -1,113 +1,18 @@
-use std::{fmt::Display, path::Path};
+use std::path::Path;
 
 use tokio::process::Command;
 
 use crate::common::{
-    command::{
-        CommandOptions, execute_command_simple, execute_command_simple_machine,
-        execute_command_wrapped,
-    },
+    cli::registry::StreamBody,
+    command::execute_command_simple,
     env::nix,
-    response::{ResponseError, ResponseResult},
+    file::{read_file_stream, write_file, write_file_stream},
+    response::{ResponseBody, ResponseError, ResponseResult},
 };
 
-use super::{
-    ApplyWhen,
-    models::{CliFlakeMetadata, FlakeMetadata},
-};
+use super::models::{ApplyQuery, ApplyWhen, CliFlakeMetadata, FlakeMetadata, UpdateData};
 
-pub enum Operation {
-    Update,
-    Build,
-    Apply,
-}
-impl Display for Operation {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}",
-            match self {
-                Operation::Update => "update",
-                Operation::Build => "build",
-                Operation::Apply => "apply",
-            }
-        )
-    }
-}
-
-pub async fn build(
-    flake: impl AsRef<Path>,
-    machine: Option<impl AsRef<str>>,
-    options: impl AsRef<CommandOptions>,
-) -> ResponseResult<()> {
-    let flake = flake.as_ref();
-
-    let mut command = Command::new(format!("{}nix", nix()));
-    let out_link = flake.parent().unwrap_or(Path::new("/")).join("new-result");
-    command
-        .env("NIX_REMOTE", "daemon")
-        .arg("build")
-        .arg(format!(
-            "{flake}#nixosConfigurations.xnode.config.system.build.toplevel",
-            flake = flake.to_string_lossy()
-        ))
-        .arg("--out-link")
-        .arg(out_link);
-
-    // For error logging
-    let machine_str = machine
-        .as_ref()
-        .map(|m| format!("machine:{m}", m = m.as_ref()))
-        .unwrap_or("host".to_string());
-
-    execute_command_wrapped(command, &Operation::Build.to_string(), machine, options)
-        .await
-        .map(|_output| ())
-        .map_err(|e| {
-            ResponseError::new(format!(
-                "Could not build {flake} on {machine_str}: {e}",
-                flake = flake.display()
-            ))
-        })
-}
-
-pub async fn update<INPUTS: AsRef<str>>(
-    inputs: &[INPUTS],
-    flake: impl AsRef<Path>,
-    machine: Option<impl AsRef<str>>,
-    options: impl AsRef<CommandOptions>,
-) -> ResponseResult<()> {
-    let flake = flake.as_ref();
-
-    let mut command = Command::new(format!("{}nix", nix()));
-    command
-        .env("NIX_REMOTE", "daemon")
-        .args(["flake", "update"])
-        .args(inputs.iter().map(|s| s.as_ref()))
-        .arg("--flake")
-        .arg(flake);
-
-    // For error logging
-    let machine_str = machine
-        .as_ref()
-        .map(|m| format!("machine:{m}", m = m.as_ref()))
-        .unwrap_or("host".to_string());
-
-    execute_command_wrapped(command, &Operation::Update.to_string(), machine, options)
-        .await
-        .map(|_output| ())
-        .map_err(|e| {
-            ResponseError::new(format!(
-                "Could not update {flake} on {machine_str}: {e}",
-                flake = flake.display()
-            ))
-        })
-}
-
-pub async fn flake_metadata(
-    flake: &str,
-    machine: Option<impl AsRef<str>>,
-) -> ResponseResult<FlakeMetadata> {
+pub async fn flake_metadata(flake: &str) -> ResponseResult<FlakeMetadata> {
     let mut command = Command::new(format!("{}nix", nix()));
     command.env("NIX_REMOTE", "daemon").args([
         "flake",
@@ -118,18 +23,10 @@ pub async fn flake_metadata(
         "--refresh",
     ]);
 
-    // For error logging
-    let machine_str = machine
-        .as_ref()
-        .map(|m| format!("machine:{m}", m = m.as_ref()))
-        .unwrap_or("host".to_string());
-
-    let output = execute_command_simple_machine(command, None::<Vec<u8>>, machine)
+    let output = execute_command_simple(command, None::<Vec<u8>>)
         .await
         .map_err(|e| {
-            ResponseError::new(format!(
-                "Could not get flake metadata of {flake} on {machine_str}: {e}"
-            ))
+            ResponseError::new(format!("Could not get flake metadata of {flake}: {e}"))
         })?;
     let output_str = String::from_utf8(output).map_err(|e| {
         ResponseError::new(format!("Flake metadata could not be decoded as UTF8: {e}."))
@@ -147,7 +44,7 @@ pub async fn flake_metadata(
         })
 }
 
-pub async fn eval(statement: &str, machine: Option<impl AsRef<str>>) -> ResponseResult<String> {
+pub async fn eval(statement: &str) -> ResponseResult<String> {
     let mut command = Command::new(format!("{}nix", nix()));
     command.env("NIX_REMOTE", "daemon").args([
         "eval",
@@ -157,22 +54,64 @@ pub async fn eval(statement: &str, machine: Option<impl AsRef<str>>) -> Response
         "--refresh",
     ]);
 
-    // For error logging
-    let machine_str = machine
-        .as_ref()
-        .map(|m| format!("machine:{m}", m = m.as_ref()))
-        .unwrap_or("host".to_string());
-
-    let output = execute_command_simple_machine(command, None::<Vec<u8>>, machine)
+    let output = execute_command_simple(command, None::<Vec<u8>>)
         .await
-        .map_err(|e| {
-            ResponseError::new(format!(
-                "Could not evaluate {statement} on {machine_str}: {e}"
-            ))
-        })?;
+        .map_err(|e| ResponseError::new(format!("Could not evaluate {statement}: {e}")))?;
 
     String::from_utf8(output)
         .map_err(|e| ResponseError::new(format!("Eval result could not be decoded as UTF8: {e}.")))
+}
+
+pub async fn update(inputs: &[String], flake: &Path) -> ResponseResult<()> {
+    let mut command = Command::new(format!("{}nix", nix()));
+    command
+        .env("NIX_REMOTE", "daemon")
+        .args(["flake", "update"])
+        .args(inputs)
+        .arg("--flake")
+        .arg(flake);
+
+    execute_command_simple(command, None::<Vec<u8>>)
+        .await
+        .map(|_| ())
+        .map_err(|e| ResponseError::new(format!("Could not update {}: {e}", flake.display())))
+}
+
+pub async fn build(flake: &Path) -> ResponseResult<()> {
+    let out_link = flake.parent().unwrap_or(Path::new("/")).join("new-result");
+
+    let mut command = Command::new(format!("{}nix", nix()));
+    command
+        .env("NIX_REMOTE", "daemon")
+        .arg("build")
+        .arg(format!(
+            "{}#nixosConfigurations.xnode.config.system.build.toplevel",
+            flake.display()
+        ))
+        .arg("--out-link")
+        .arg(out_link);
+
+    execute_command_simple(command, None::<Vec<u8>>)
+        .await
+        .map(|_| ())
+        .map_err(|e| ResponseError::new(format!("Could not build {}: {e}", flake.display())))
+}
+
+pub async fn apply(result_link: &Path, when: &str) -> ResponseResult<()> {
+    let binary = result_link.join("bin").join("switch-to-configuration");
+
+    let mut command = Command::new(&binary);
+    command.arg(when);
+
+    execute_command_simple(command, None::<Vec<u8>>)
+        .await
+        .map(|_| ())
+        .map_err(|e| {
+            ResponseError::new(format!(
+                "Could not apply configuration from {}: {e}",
+                result_link.display()
+            ))
+        })
 }
 
 pub async fn copy(source: impl AsRef<Path>, destination: impl AsRef<Path>) -> ResponseResult<()> {
@@ -199,27 +138,88 @@ pub async fn copy(source: impl AsRef<Path>, destination: impl AsRef<Path>) -> Re
         })
 }
 
-pub async fn switch_to_configuration(
-    when: ApplyWhen,
-    root: impl AsRef<Path>,
-    machine: Option<impl AsRef<str>>,
-    options: impl AsRef<CommandOptions>,
-) -> ResponseResult<()> {
-    let root = root.as_ref();
+pub async fn metadata_response(flake: &str) -> ResponseResult<crate::common::response::ResponseBody> {
+    crate::common::response::json_body(&flake_metadata(flake).await?)
+}
 
-    let mut command = Command::new("/new-result/bin/switch-to-configuration");
-    command.arg(match when {
-        ApplyWhen::Now => "switch",
-        ApplyWhen::NextBoot => "boot",
-    });
+pub async fn eval_response(
+    statement: &str,
+    config: bool,
+    config_dir: &Path,
+) -> ResponseResult<ResponseBody> {
+    let statement = if config {
+        format!(
+            "{}#nixosConfigurations.xnode.{}",
+            config_dir.display(),
+            statement
+        )
+    } else {
+        statement.to_string()
+    };
 
-    execute_command_wrapped(command, &Operation::Apply.to_string(), machine, options)
-        .await
-        .map(|_output| ())
-        .map_err(|e| {
-            ResponseError::new(format!(
-                "Could not apply configuration to {root}: {e}",
-                root = root.display()
-            ))
-        })
+    Ok(ResponseBody::bytes(
+        eval(&statement).await?.into_bytes(),
+    )
+    .with_content_type("application/json"))
+}
+
+pub async fn get_response(config_dir: &Path) -> ResponseResult<ResponseBody> {
+    let (file, content_length) = read_file_stream(config_dir.join("flake.nix")).await?;
+    let mut body = ResponseBody::from_reader(file).with_content_type("application/octet-stream");
+    if let Some(content_length) = content_length {
+        body = body.with_content_length(content_length);
+    }
+    Ok(body)
+}
+
+pub async fn set_response(
+    config_dir: &Path,
+    container_name: Option<&str>,
+    body: StreamBody,
+) -> ResponseResult<ResponseBody> {
+    write_file_stream(config_dir.join("flake.nix"), body.0.into_reader()?).await?;
+
+    if let Some(name) = container_name {
+        let xnode_config = config_dir.join("xnode-config");
+        write_file(
+            xnode_config.join("host-platform"),
+            format!("{}-linux", std::env::consts::ARCH),
+        )
+        .await?;
+        write_file(xnode_config.join("name"), name).await?;
+        write_file(xnode_config.join("type"), "container").await?;
+    }
+
+    Ok(ResponseBody::empty())
+}
+
+pub async fn version_response(config_dir: &Path) -> ResponseResult<ResponseBody> {
+    let (file, content_length) = read_file_stream(config_dir.join("flake.lock")).await?;
+    let mut body = ResponseBody::from_reader(file).with_content_type("application/octet-stream");
+    if let Some(content_length) = content_length {
+        body = body.with_content_length(content_length);
+    }
+    Ok(body)
+}
+
+pub async fn update_response(data: &UpdateData, config_dir: &Path) -> ResponseResult<ResponseBody> {
+    update(&data.inputs, config_dir).await?;
+    Ok(ResponseBody::empty())
+}
+
+pub async fn build_response(config_dir: &Path) -> ResponseResult<ResponseBody> {
+    build(config_dir).await?;
+    Ok(ResponseBody::empty())
+}
+
+pub async fn apply_response(
+    query: &ApplyQuery,
+    result_link: &Path,
+) -> ResponseResult<ResponseBody> {
+    let when = match query.when {
+        Some(ApplyWhen::NextBoot) => "boot",
+        Some(ApplyWhen::Now) | None => "switch",
+    };
+    apply(result_link, when).await?;
+    Ok(ResponseBody::empty())
 }

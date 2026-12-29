@@ -1,24 +1,24 @@
 use std::str::FromStr;
 
-use actix_web::{Responder, get};
-
-use crate::common::{
-    file::read_file,
-    response::{ResponseError, ResponseResult, json_response},
-    string::escaped_utf8_from_bytes,
+use crate::{
+    cli::registry::NoQuery,
+    common::{
+        file::read_file,
+        response::{ResponseBody, ResponseError, ResponseResult, json_body},
+    },
 };
 
-use super::models::Usage;
+use super::{Path as ModulePath, models::Usage};
 
-#[get("/usage")]
-pub async fn usage_endpoint() -> ResponseResult<impl Responder> {
-    let path = "/proc/meminfo";
+#[xnode_manager_macros::get("usage")]
+pub async fn usage(path: ModulePath, query: NoQuery) -> ResponseResult<ResponseBody> {
+    let _ = (path, query);
+    json_body(&read_usage().await?)
+}
 
-    let file_content = read_file(&path).await.map(escaped_utf8_from_bytes)?;
-
-    let usage = Usage::from_str(&file_content)?;
-
-    Ok(json_response(usage))
+pub async fn read_usage() -> ResponseResult<Usage> {
+    let content = read_file("/proc/meminfo").await?;
+    String::from_utf8_lossy(&content).parse::<Usage>()
 }
 
 impl FromStr for Usage {

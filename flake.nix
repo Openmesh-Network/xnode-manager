@@ -17,6 +17,56 @@
     inputs.xnode-builders.lib.builders.auto {
       src = ./.;
       skipTests = true;
+      getArgs =
+        { pkgs, ... }:
+        {
+          # The manager is also executed inside containers, where the host Nix
+          # store is not available. Turn the package into a self-contained folder:
+          # copy the dynamic loader and all shared libraries next to the binary
+          # and resolve them relative to it instead of through absolute store
+          # paths.
+          override.package.crane = {
+            buildPackage = {
+              nativeBuildInputs = [ pkgs.patchelf pkgs.binutils ];
+              postInstall = ''
+                # crane's install hook installs read-only files and directories.
+                chmod u+w "$out/bin/xnode-manager"
+                mkdir -p "$out/lib"
+                chmod u+w "$out/lib"
+
+                binary="$out/bin/xnode-manager"
+                interpreter="$(patchelf --print-interpreter "$binary")"
+                loader="$(basename "$interpreter")"
+
+                # glibc's self-relocating loader must be copied byte-for-byte;
+                # patching it corrupts _dl_start and segfaults at startup.
+                cat "$interpreter" > "$out/lib/$loader"
+                for library in $(ldd "$binary" | awk '/=> \// { print $3 }'); do
+                  cat "$library" > "$out/lib/$(basename "$library")"
+                done
+                chmod u+w "$out/lib"/*
+
+                # Kernel loads the ELF interpreter literally (no $ORIGIN expansion),
+                # so use the fixed shared path visible on host and in containers.
+                patchelf --set-interpreter "/run/xnode-shared/xnode-manager-pkg/lib/$loader" "$binary"
+                # Dynamic linker supports $ORIGIN; keep libs relative to the binary.
+                patchelf --set-rpath "\$ORIGIN/../lib" "$binary"
+
+                for library in "$out/lib"/*; do
+                  [ "$library" = "$out/lib/$loader" ] && continue
+                  if readelf -d "$library" >/dev/null 2>&1; then
+                    patchelf --set-rpath "\$ORIGIN" "$library"
+                  fi
+                done
+                cmp "$interpreter" "$out/lib/$loader"
+                chmod a+rx "$out/lib"/*
+              '';
+            };
+            # `craneArtifacts` reuses the package build args for the deps-only
+            # derivation, which has no binary to patch.
+            buildDepsOnly.postInstall = "";
+          };
+        };
       module = {
         network = false;
         storage = false;
@@ -26,6 +76,7 @@
             cfg,
             pkgs,
             lib,
+            utils,
             ...
           }:
           {
@@ -140,14 +191,16 @@
                             --resolv-conf=off \
                             --link-journal=no \
                             --timezone=off \
+                            --bind-ro=/run/xnode-shared:/run/xnode-shared \
                             "''${args[@]}"
                         '';
                         startLimitIntervalSec = 0;
+                        unitConfig.RequiresMountsFor = [ "/run/xnode-shared" ];
                         serviceConfig.Restart = "on-failure";
                       };
 
                       boot.extraSystemdUnitPaths = [
-                        "${cfg.dataDir}/host/permission/container/systemd"
+                        "/host/permission/container/systemd"
                       ];
                     };
                 };
@@ -175,14 +228,16 @@
                             --machine="''${name}.virtual-machine" \
                             --slice="''${name//-/_}-virtual_machine-machine.slice" \
                             --directory="${cfg.dataDir}/virtual-machine/''${name}/data" \
+                            --bind-ro=/run/xnode-shared:/run/xnode-shared \
                             "''${args[@]}"
                         '';
                         startLimitIntervalSec = 0;
+                        unitConfig.RequiresMountsFor = [ "/run/xnode-shared" ];
                         serviceConfig.Restart = "on-failure";
                       };
 
                       boot.extraSystemdUnitPaths = [
-                        "${cfg.dataDir}/host/permission/virtual-machine/systemd"
+                        "/host/permission/virtual-machine/systemd"
                       ];
                     };
                 };
@@ -271,6 +326,39 @@
                 '';
               };
               does = { value, service, ... }: service { environment.FIND = "${value}/bin/"; };
+            };
+
+            coreutils = {
+              option = {
+                type = lib.types.str;
+                default = "/run/current-system/sw";
+                example = pkgs.coreutils.outPath;
+                description = ''
+                  coreutils equivalent executable.
+                '';
+              };
+              does = { value, service, ... }: service { environment.COREUTILS = "${value}/bin/"; };
+            };
+
+            runFromShared = {
+              option = {
+                type = lib.types.bool;
+                default = true;
+                example = false;
+                description = ''
+                  Run the service from /run/xnode-shared/xnode-manager-pkg, which
+                  is also visible in containers, so the wrapper can invoke the
+                  same executable without relying on XNODE_MANAGER.
+                '';
+              };
+              does =
+                { value, service, ... }:
+                lib.mkIf value (service {
+                  serviceConfig.ExecStart = lib.mkForce
+                    ("/run/xnode-shared/xnode-manager-pkg/bin/xnode-manager"
+                      + lib.optionalString (cfg.args != [ ]) " ${utils.escapeSystemdExecArgs cfg.args}");
+                  unitConfig.RequiresMountsFor = [ "/run/xnode-shared/xnode-manager-pkg" ];
+                });
             };
 
             buildBase = {

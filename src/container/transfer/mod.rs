@@ -1,7 +1,12 @@
-use actix_web::{dev::HttpServiceFactory, web};
+use crate::cli::{Target, registry::Scope};
 
 pub mod backup;
 
-pub fn service() -> impl HttpServiceFactory {
-    web::scope("/transfer").service(backup::service())
+pub type Path = crate::container::item::Path;
+
+pub fn register(scope: &mut Scope<Path>) {
+    scope
+        .target(Target::Host)
+        .scope("backup", backup::register);
 }
+

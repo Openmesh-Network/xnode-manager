@@ -1,11 +1,23 @@
-use actix_web::{dev::HttpServiceFactory, web};
+use crate::cli::{EnvKey, registry::Scope};
 
 pub mod handlers;
 pub mod models;
 
-pub fn service() -> impl HttpServiceFactory {
-    web::scope("/info").configure(|cfg| {
-        cfg.service(handlers::flake_metadata_endpoint);
-        cfg.service(handlers::eval_endpoint);
-    })
+pub type Path = super::Path;
+
+pub fn register(scope: &mut Scope<Path>) {
+    scope
+        .env(EnvKey::Datadir)
+        .env(EnvKey::Nix)
+        .endpoint(handlers::eval_handler)
+        .scope("flake", flake::register);
 }
+
+pub mod flake {
+    use super::*;
+
+    pub fn register(scope: &mut Scope<Path>) {
+        scope.endpoint(super::handlers::flake_metadata_handler);
+    }
+}
+

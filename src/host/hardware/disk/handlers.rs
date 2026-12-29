@@ -1,66 +1,48 @@
-use std::path::Path;
+use std::path::Path as FsPath;
 
-use actix_web::{Responder, get, web};
-use futures::future::join_all;
-
-use crate::common::{
-    btrfs::filesystem::show,
-    file::{ReadFolderOptions, read_file, read_folder, read_link},
-    response::{ResponseError, ResponseResult, json_response},
-    string::escaped_utf8_from_bytes,
+use crate::{
+    cli::registry::NoQuery,
+    common::{
+        btrfs::filesystem::show,
+        file::{ReadFolderOptions, read_file, read_folder, read_link},
+        response::{ResponseBody, ResponseError, ResponseResult, json_body},
+        string::escaped_utf8_from_bytes,
+    },
 };
 
-use super::models::{Disk, DiskOptions, Usage};
+use super::{
+    Path as ModulePath,
+    item::Path as ItemPath,
+    models::{Disk, DiskOptions, Usage},
+};
 
-#[get("")]
-async fn disk_endpoint(options: web::Query<DiskOptions>) -> ResponseResult<impl Responder> {
-    let options = options.into_inner();
-
-    let path = "/dev/mapper";
-    let disks = read_folder(path, &ReadFolderOptions::default())
-        .await
-        .map(|items| {
-            items
-                .into_iter()
-                .map(|item| item.name)
-                .filter(|name| {
-                    name.strip_prefix("disk")
-                        .map(|rest| rest.chars().all(|c| c.is_ascii_digit()))
-                        .unwrap_or(false)
-                })
-                .collect::<Vec<String>>()
-        })?;
-
-    let mut items = vec![];
-
-    for disk in disks {
-        let get = async move {
-            let mut disk_usage = None;
-            if options.usage.unwrap_or(false) {
-                disk_usage = usage(&disk).await.ok();
-            }
-
-            Disk {
-                id: disk,
-                usage: disk_usage,
-            }
+#[xnode_manager_macros::get("")]
+pub async fn list(path: ModulePath, query: DiskOptions) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    let mut disks = Vec::new();
+    for id in list_disk_ids().await? {
+        let usage_value = if query.usage.unwrap_or(false) {
+            read_usage(&id).await.ok()
+        } else {
+            None
         };
-
-        items.push(get);
+        disks.push(Disk {
+            id,
+            usage: usage_value,
+        });
     }
-
-    Ok(json_response(join_all(items).await))
+    json_body(&disks)
 }
 
-#[get("/usage")]
-pub async fn usage_endpoint(path: web::Path<String>) -> ResponseResult<impl Responder> {
-    let disk = path.into_inner();
-    usage(&disk).await.map(json_response)
+#[xnode_manager_macros::get("usage")]
+pub async fn usage(path: ItemPath, query: NoQuery) -> ResponseResult<ResponseBody> {
+    let _ = query;
+    json_body(&read_usage(&path.disk).await?)
 }
 
-async fn usage(disk: impl AsRef<str>) -> ResponseResult<Usage> {
+pub async fn read_usage(disk: impl AsRef<str>) -> ResponseResult<Usage> {
     let disk = disk.as_ref();
-    let path = Path::new("/dev/mapper").join(disk);
+    let path = FsPath::new("/dev/mapper").join(disk);
 
     let storage = show(&path).await?;
 
@@ -73,7 +55,7 @@ async fn usage(disk: impl AsRef<str>) -> ResponseResult<Usage> {
     })?;
 
     let (sectors_read, sectors_written) =
-        read_file(Path::new("/sys/block").join(block_name).join("stat"))
+        read_file(FsPath::new("/sys/block").join(block_name).join("stat"))
             .await
             .map(escaped_utf8_from_bytes)
             .and_then(|content| {
@@ -108,4 +90,17 @@ async fn usage(disk: impl AsRef<str>) -> ResponseResult<Usage> {
         read: sectors_read * 512,
         written: sectors_written * 512,
     })
+}
+
+async fn list_disk_ids() -> ResponseResult<Vec<String>> {
+    Ok(read_folder("/dev/mapper", &ReadFolderOptions::default())
+        .await?
+        .into_iter()
+        .map(|item| item.name)
+        .filter(|name| {
+            name.strip_prefix("disk")
+                .map(|rest| rest.chars().all(|c| c.is_ascii_digit()))
+                .unwrap_or(false)
+        })
+        .collect())
 }

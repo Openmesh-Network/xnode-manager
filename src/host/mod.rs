@@ -1,4 +1,4 @@
-use actix_web::{dev::HttpServiceFactory, web};
+use crate::cli::registry::Scope;
 
 pub mod config;
 pub mod file;
@@ -9,13 +9,16 @@ pub mod permission;
 pub mod power;
 pub mod process;
 
-pub fn service() -> impl HttpServiceFactory {
-    web::scope("/host")
-        .service(config::service())
-        .service(file::service())
-        .service(hardware::service())
-        .service(info::service())
-        .service(permission::service())
-        .service(power::service())
-        .service(process::service())
+pub type Path = ();
+
+pub fn register(scope: &mut Scope<Path>) {
+    scope
+        .scope("config", config::register)
+        .scope("power", power::register)
+        .scope("file", file::register)
+        .scope("hardware", hardware::register)
+        .scope("info", info::register)
+        .scope("permission", permission::register)
+        .scope("process", process::register);
 }
+

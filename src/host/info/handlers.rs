@@ -1,30 +1,29 @@
-use actix_web::{Responder, get, web};
-
 use crate::{
     common::{
-        nix::{EvalQuery, FlakeQuery, eval, flake_metadata},
-        response::{ResponseResult, json_response},
+        nix::{EvalQuery, FlakeQuery},
+        response::{ResponseBody, ResponseResult},
     },
-    host::handlers::{config_dir, machine},
 };
 
-#[get("/flake/metadata")]
-async fn flake_metadata_endpoint(query: web::Query<FlakeQuery>) -> ResponseResult<impl Responder> {
-    flake_metadata(&query.flake, machine())
-        .await
-        .map(json_response)
+use super::super::handlers::config_dir;
+use super::Path as ModulePath;
+
+#[xnode_manager_macros::get("metadata")]
+pub async fn flake_metadata_handler(
+    path: ModulePath,
+    query: FlakeQuery,
+) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    crate::common::nix::handlers::metadata_response(&query.flake).await
 }
 
-#[get("/eval")]
-async fn eval_endpoint(query: web::Query<EvalQuery>) -> ResponseResult<impl Responder> {
-    let mut statement = query.statement.clone();
-
-    if query.config.unwrap_or(false) {
-        statement = format!(
-            "{config_dir}#nixosConfigurations.xnode.{statement}",
-            config_dir = config_dir().to_string_lossy()
-        );
-    }
-
-    eval(&statement, machine()).await.map(json_response)
+#[xnode_manager_macros::get("eval")]
+pub async fn eval_handler(path: ModulePath, query: EvalQuery) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    crate::common::nix::handlers::eval_response(
+        &query.statement,
+        query.config.unwrap_or(false),
+        &config_dir(),
+    )
+    .await
 }

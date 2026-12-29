@@ -1,84 +1,51 @@
-use actix_web::{Responder, get, post, rt::spawn, web};
 
 use crate::{
+    cli::registry::{JsonBody, OptionsBody, StreamBody},
     common::{
-        command::{CommandOptions, ResponseCommand, get_wrapped_unit},
-        file::{read_file, write_file},
-        nix::{
-            ApplyQuery, ApplyWhen, Operation, UpdateData, build, switch_to_configuration, update,
-        },
-        path::{get_scope_root, get_scoped_path},
-        response::{ResponseResult, json_response, raw_response},
+        nix::{ApplyQuery, UpdateData, handlers as nix_handlers},
+        response::{ResponseBody, ResponseResult},
     },
-    host::handlers::{config_dir, machine},
 };
 
-#[get("/get")]
-async fn get_endpoint() -> ResponseResult<impl Responder> {
-    let scope = ["host"];
-    let path = get_scoped_path(&scope, &["config", "flake.nix"]);
-    read_file(path).await.map(raw_response)
+use super::super::handlers::{config_dir, result_link};
+use super::Path as ModulePath;
+
+#[xnode_manager_macros::get("get")]
+pub async fn get(path: ModulePath) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    nix_handlers::get_response(&config_dir()).await
 }
 
-#[post("/set")]
-async fn set_endpoint(data: web::Bytes) -> ResponseResult<impl Responder> {
-    let scope = ["host"];
-    let path = get_scoped_path(&scope, &["config", "flake.nix"]);
-    write_file(path, &data).await.map(raw_response)
+#[xnode_manager_macros::post("set")]
+pub async fn set(path: ModulePath, body: StreamBody) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    nix_handlers::set_response(&config_dir(), None, body).await
 }
 
-#[get("/version")]
-async fn version_endpoint() -> ResponseResult<impl Responder> {
-    let scope = ["host"];
-    let path = get_scoped_path(&scope, &["config", "flake.lock"]);
-    read_file(path).await.map(raw_response)
+#[xnode_manager_macros::get("version")]
+pub async fn version(path: ModulePath) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    nix_handlers::version_response(&config_dir()).await
 }
 
-#[post("/update")]
-async fn update_endpoint(
-    data: web::Json<UpdateData>,
-    options: web::Json<CommandOptions>,
-) -> impl Responder {
-    let data = data.into_inner();
-    let options = options.into_inner();
-    let unit = get_wrapped_unit(&Operation::Update.to_string());
-
-    spawn(async move { update(&data.inputs, config_dir(), machine(), options).await });
-
-    json_response(ResponseCommand { id: unit })
+#[xnode_manager_macros::post("update")]
+pub async fn update(path: ModulePath, body: JsonBody<UpdateData>) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    nix_handlers::update_response(&body.0, &config_dir()).await
 }
 
-#[post("/build")]
-async fn build_endpoint(options: web::Json<CommandOptions>) -> impl Responder {
-    let options = options.into_inner();
-    let unit = get_wrapped_unit(&Operation::Build.to_string());
-
-    spawn(async move { build(config_dir(), machine(), options).await });
-
-    json_response(ResponseCommand { id: unit })
+#[xnode_manager_macros::post("build")]
+pub async fn build(path: ModulePath, _body: OptionsBody) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    nix_handlers::build_response(&config_dir()).await
 }
 
-#[post("/apply")]
-async fn apply_endpoint(
-    query: web::Query<ApplyQuery>,
-    options: web::Json<CommandOptions>,
-) -> ResponseResult<impl Responder> {
-    let scope = ["host"];
-    let query = query.into_inner();
-    let options = options.into_inner();
-    let unit = get_wrapped_unit(&Operation::Apply.to_string());
-
-    let root = get_scope_root(&scope);
-
-    spawn(async move {
-        switch_to_configuration(
-            query.when.unwrap_or(ApplyWhen::Now),
-            root,
-            machine(),
-            options,
-        )
-        .await
-    });
-
-    Ok(json_response(ResponseCommand { id: unit }))
+#[xnode_manager_macros::post("apply")]
+pub async fn apply(
+    path: ModulePath,
+    query: ApplyQuery,
+    _body: OptionsBody,
+) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    nix_handlers::apply_response(&query, &result_link()).await
 }

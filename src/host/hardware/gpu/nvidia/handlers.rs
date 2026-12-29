@@ -1,89 +1,56 @@
-use actix_web::{Responder, get, web};
-use futures::future::join_all;
 use nvml_wrapper::Nvml;
 
-use crate::common::response::{ResponseError, ResponseResult, json_response};
+use crate::{
+    cli::registry::NoQuery,
+    common::response::{ResponseBody, ResponseError, ResponseResult, json_body},
+};
 
-use super::models::{AppData, Gpu, GpuOptions, Info, MemoryUsage, Usage};
+use super::{
+    Path as ModulePath,
+    item::Path as ItemPath,
+    models::{Gpu, GpuOptions, Info, MemoryUsage, Usage},
+};
 
-#[get("")]
-async fn nvidia_endpoint(
-    data: web::Data<AppData>,
-    options: web::Query<GpuOptions>,
-) -> ResponseResult<impl Responder> {
-    let options = options.into_inner();
-
-    let nvml = data.nvml.lock().await;
-    let nvml = nvml
-        .as_ref()
-        .map_err(|e| ResponseError::new(format!("Could not acquire nvml lock: {e}")))?;
-
-    let count = nvml
-        .device_count()
-        .map_err(|e| ResponseError::new(format!("Could not get nvml count: {e}")))?;
-
-    let mut items = vec![];
-
-    for i in 0..count {
-        if let Ok(device) = nvml.device_by_index(i)
-            && let Ok(gpu) = device.uuid()
-        {
-            let get = async move {
-                let mut gpu_info = None;
-                if options.info.unwrap_or(false) {
-                    gpu_info = info(nvml, &gpu).await.ok();
-                }
-
-                let mut gpu_usage = None;
-                if options.usage.unwrap_or(false) {
-                    gpu_usage = usage(nvml, &gpu).await.ok();
-                }
-
-                Gpu {
-                    id: gpu,
-                    info: gpu_info,
-                    usage: gpu_usage,
-                }
-            };
-
-            items.push(get);
-        }
+#[xnode_manager_macros::get("")]
+pub async fn list(path: ModulePath, query: GpuOptions) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    let nvml = init_nvml()?;
+    let mut gpus = Vec::new();
+    for id in list_gpu_ids(&nvml)? {
+        let info_value = if query.info.unwrap_or(false) {
+            read_info(&nvml, &id).await.ok()
+        } else {
+            None
+        };
+        let usage_value = if query.usage.unwrap_or(false) {
+            read_usage(&nvml, &id).await.ok()
+        } else {
+            None
+        };
+        gpus.push(Gpu {
+            id,
+            info: info_value,
+            usage: usage_value,
+        });
     }
-
-    Ok(json_response(join_all(items).await))
+    json_body(&gpus)
 }
 
-#[get("/info")]
-async fn info_endpoint(
-    data: web::Data<AppData>,
-    path: web::Path<String>,
-) -> ResponseResult<impl Responder> {
-    let gpu = path.into_inner();
-
-    let nvml = data.nvml.lock().await;
-    let nvml = nvml
-        .as_ref()
-        .map_err(|e| ResponseError::new(format!("Could not acquire nvml lock: {e}")))?;
-
-    info(nvml, gpu).await.map(json_response)
+#[xnode_manager_macros::get("info")]
+pub async fn info(path: ItemPath, query: NoQuery) -> ResponseResult<ResponseBody> {
+    let _ = query;
+    let nvml = init_nvml()?;
+    json_body(&read_info(&nvml, &path.gpu).await?)
 }
 
-#[get("/usage")]
-async fn usage_endpoint(
-    data: web::Data<AppData>,
-    path: web::Path<String>,
-) -> ResponseResult<impl Responder> {
-    let gpu = path.into_inner();
-
-    let nvml = data.nvml.lock().await;
-    let nvml = nvml
-        .as_ref()
-        .map_err(|e| ResponseError::new(format!("Could not acquire nvml lock: {e}")))?;
-
-    usage(nvml, gpu).await.map(json_response)
+#[xnode_manager_macros::get("usage")]
+pub async fn usage(path: ItemPath, query: NoQuery) -> ResponseResult<ResponseBody> {
+    let _ = query;
+    let nvml = init_nvml()?;
+    json_body(&read_usage(&nvml, &path.gpu).await?)
 }
 
-async fn info(nvml: &Nvml, gpu: impl AsRef<str>) -> ResponseResult<Info> {
+pub async fn read_info(nvml: &Nvml, gpu: impl AsRef<str>) -> ResponseResult<Info> {
     let gpu = gpu.as_ref();
 
     let device = nvml
@@ -97,7 +64,7 @@ async fn info(nvml: &Nvml, gpu: impl AsRef<str>) -> ResponseResult<Info> {
     Ok(Info { name })
 }
 
-async fn usage(nvml: &Nvml, gpu: impl AsRef<str>) -> ResponseResult<Usage> {
+pub async fn read_usage(nvml: &Nvml, gpu: impl AsRef<str>) -> ResponseResult<Usage> {
     let gpu = gpu.as_ref();
 
     let device = nvml
@@ -122,4 +89,24 @@ async fn usage(nvml: &Nvml, gpu: impl AsRef<str>) -> ResponseResult<Usage> {
         },
         power: device.power_usage().ok(),
     })
+}
+
+fn init_nvml() -> ResponseResult<Nvml> {
+    Nvml::init().map_err(|e| ResponseError::new(format!("Could not initialize NVML: {e}")))
+}
+
+fn list_gpu_ids(nvml: &Nvml) -> ResponseResult<Vec<String>> {
+    let count = nvml
+        .device_count()
+        .map_err(|e| ResponseError::new(format!("Could not get NVML count: {e}")))?;
+
+    let mut ids = Vec::new();
+    for index in 0..count {
+        if let Ok(device) = nvml.device_by_index(index)
+            && let Ok(id) = device.uuid()
+        {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
 }

@@ -2,15 +2,17 @@ use std::path::Path;
 
 use tokio::process::Command;
 
-use crate::common::{
-    btrfs::qgroup::limit,
-    command::execute_command_simple,
-    env::systemd,
-    file::{metadata, read_file, remove_file, write_file},
-    path::{get_scope_root, get_scoped_path},
-    process::{SystemCtlCommand, execute},
-    response::{ResponseError, ResponseResult, TypedResponseError},
-    string::escaped_utf8_from_bytes,
+use crate::{
+    common::{
+        btrfs::qgroup::limit,
+        command::execute_command_simple,
+        env::systemd,
+        file::{metadata, read_file, remove_file, write_file},
+        path::{get_scope_root, get_scoped_path},
+        process::{SystemCtlCommand, execute},
+        response::{ResponseError, ResponseResult, TypedResponseError},
+        string::escaped_utf8_from_bytes,
+    },
 };
 
 use super::models::{Permission, ProcessPermission};
@@ -263,4 +265,28 @@ async fn write_slice(
         }
         None => remove_file(path).await,
     }
+}
+
+pub async fn get_response(
+    kind: &str,
+    name: &str,
+) -> ResponseResult<crate::common::response::ResponseBody> {
+    crate::common::response::json_body(&get_permission(kind, name).await?)
+}
+
+pub async fn set_response(
+    permission: Permission,
+    kind: &str,
+    name: &str,
+    query: &super::models::SetQuery,
+) -> ResponseResult<crate::common::response::ResponseBody> {
+    set_permission(
+        permission,
+        kind,
+        name,
+        query.detect_changes.unwrap_or(true),
+        query.allow_restart.unwrap_or(true),
+    )
+    .await?;
+    Ok(crate::common::response::ResponseBody::empty())
 }

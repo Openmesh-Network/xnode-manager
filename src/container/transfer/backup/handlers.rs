@@ -1,131 +1,150 @@
 use std::pin::Pin;
 
-use actix_web::{
-    Responder, post,
-    web::{self, Bytes},
-};
-use async_compression::{
-    Level,
-    tokio::bufread::{ZstdDecoder, ZstdEncoder},
-};
-use futures::{Stream, TryStreamExt};
-use reqwest::{Body, Client};
-use tokio_util::io::{ReaderStream, StreamReader};
 
-use super::models::{ReceiveQuery, SendData, SendQuery};
+use tokio::io::{AsyncRead, AsyncReadExt};
+
 use crate::{
+    cli::{body::Body, registry::StreamBody},
     common::{
-        btrfs::{receive, send},
+        btrfs::{receive as btrfs_receive, send as btrfs_send},
         file::{create_folder, shift},
         path::get_scoped_path,
-        response::{ResponseError, ResponseResult, raw_response},
+        response::{ResponseBody, ResponseError, ResponseResult},
     },
-    container::{handlers::ensure_initialized, transfer::backup::models::Compression},
 };
 
-#[post("/receive")]
-async fn receive_endpoint(
-    path: web::Path<String>,
-    query: web::Query<ReceiveQuery>,
-    body: web::Payload,
-) -> ResponseResult<impl Responder> {
-    let container = path.into_inner();
-    ensure_initialized(&container).await?;
+use super::super::super::handlers::ensure_initialized;
+use super::{
+    Path as ModulePath,
+    models::{Compression, ReceiveQuery, SendQuery},
+};
 
-    let scope = ["container", &container];
-    let path = get_scoped_path(&scope, &["backup"]);
+#[xnode_manager_macros::post("receive")]
+pub async fn receive_endpoint(
+    path: ModulePath,
+    query: ReceiveQuery,
+    body: StreamBody,
+) -> ResponseResult<ResponseBody> {
+    receive(&path.container, &query, body.0).await?;
+    Ok(ResponseBody::empty())
+}
 
+#[xnode_manager_macros::post("send")]
+pub async fn send_endpoint(
+    path: ModulePath,
+    query: SendQuery,
+) -> ResponseResult<ResponseBody> {
+    send(&path.container, &query).await?;
+    Ok(ResponseBody::empty())
+}
+
+
+async fn receive(name: &str, args: &ReceiveQuery, body: Body) -> ResponseResult<()> {
+    ensure_initialized(name).await?;
+
+    let path = get_scoped_path(&["container", name], &["backup"]);
     create_folder(&path).await?;
     shift(&path, "foreign").await?;
 
-    let stream = body.map_err(std::io::Error::other);
-    let stream: Pin<Box<dyn Stream<Item = std::io::Result<Bytes>>>> = match query.compression {
+    let reader = body.into_reader()?;
+    let received: Pin<Box<dyn AsyncRead + Unpin>> = match args.compression {
         Some(Compression::Zstd) => {
-            let decoder = ZstdDecoder::new(StreamReader::new(stream));
-            let compressed_stream = ReaderStream::new(decoder);
-            Box::pin(compressed_stream)
+            Box::pin(async_compression::tokio::bufread::ZstdDecoder::new(
+                tokio::io::BufReader::new(reader),
+            ))
         }
-        None => Box::pin(stream),
+        None => Box::pin(reader),
     };
-    let stream = Box::pin(stream);
 
-    receive(&path, stream).await.map(raw_response)
+    use futures::StreamExt;
+    use tokio_util::io::ReaderStream;
+    let stream = ReaderStream::new(received)
+        .map(|chunk| chunk.map(|bytes| bytes).map_err(|e| e.to_string()));
+    btrfs_receive(&path, stream).await?;
+    Ok(())
 }
 
-#[post("/send")]
-async fn send_endpoint(
-    path: web::Path<String>,
-    query: web::Query<SendQuery>,
-    data: web::Json<SendData>,
-) -> ResponseResult<impl Responder> {
-    let container = path.into_inner();
-    ensure_initialized(&container).await?;
+async fn send(name: &str, args: &SendQuery) -> ResponseResult<()> {
+    ensure_initialized(name).await?;
 
-    let scope = ["container", &container];
-    let subvolumes: Vec<_> = data
+    let scope = ["container", name];
+    let subvolumes: Vec<_> = args
         .send
         .iter()
-        .map(|subvolume| get_scoped_path(&scope, &["backup", subvolume]))
+        .map(|backup| get_scoped_path(&scope, &["backup", backup]))
         .collect();
-    let common: Vec<_> = data
+    let common: Vec<_> = args
         .common
-        .as_deref()
-        .unwrap_or_default()
         .iter()
         .map(|backup| get_scoped_path(&scope, &["backup", backup]))
         .collect();
 
-    let (stream, mut child) = send(subvolumes, common).await?;
+    let (stream, mut child) = btrfs_send(subvolumes, common).await?;
 
-    let body = match query.compression {
+    use async_compression::{Level, tokio::bufread::ZstdEncoder};
+    use reqwest::Body;
+    use tokio_util::io::{ReaderStream, StreamReader};
+
+    let body = match args.compression {
         Some(Compression::Zstd) => {
-            let encoder = match query.compression_level {
+            let encoder = match args.compression_level {
                 Some(level) => {
                     ZstdEncoder::with_quality(StreamReader::new(stream), Level::Precise(level))
                 }
                 None => ZstdEncoder::new(StreamReader::new(stream)),
             };
-            let compressed_stream = ReaderStream::new(encoder);
-            Body::wrap_stream(compressed_stream)
+            Body::wrap_stream(ReaderStream::new(encoder))
         }
         None => Body::wrap_stream(stream),
     };
 
-    let response = Client::default()
-        .post(&data.receive)
+    let response = reqwest::Client::new()
+        .post(&args.receive)
         .body(body)
         .send()
         .await
         .map_err(|e| {
             ResponseError::new(format!(
-                "Failed to stream to receive endpoint {receive}: {e}",
-                receive = data.receive
+                "Failed to stream to receive endpoint {}: {e}",
+                args.receive
             ))
         })?;
 
-    let endpoint_status = response.status();
-    if !endpoint_status.is_success() {
-        let body = response.text().await.unwrap_or_default();
+    let status = response.status();
+    let response_body = response.text().await.unwrap_or_default();
+    if !status.is_success() {
         return Err(ResponseError::new(format!(
-            "Receive endpoint {receive} returned {endpoint_status}: {body}",
-            receive = data.receive
+            "Receive endpoint {} returned {status}: {response_body}",
+            args.receive
         )));
     }
 
-    let process_status = child
+    let receive_job: crate::common::command::ResponseCommand =
+        serde_json::from_str(&response_body).map_err(|e| {
+            ResponseError::new(format!(
+                "Receive endpoint {} returned success but response was not a command id: {e}: {response_body}",
+                args.receive
+            ))
+        })?;
+    // Stable marker for clients: poll source logs for this line, then poll the
+    // destination receive job for real transfer/apply progress and outcome.
+    log::info!("destination_receive_job={}", receive_job.id);
+
+    let status = child
         .wait()
         .await
         .map_err(|e| ResponseError::new(format!("btrfs send process error: {e}")))?;
-    if !process_status.success() {
+
+    if !status.success() {
         let mut logs = String::new();
         if let Some(mut stderr) = child.stderr.take() {
-            let _ = tokio::io::AsyncReadExt::read_to_string(&mut stderr, &mut logs).await;
+            let _ = stderr.read_to_string(&mut logs).await;
         }
         return Err(ResponseError::new(format!(
             "btrfs send process failed: {code:?} {logs}",
-            code = process_status.code()
+            code = status.code()
         )));
-    };
+    }
 
-    Ok(raw_response(()))
+    Ok(())
 }

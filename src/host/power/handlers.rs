@@ -1,28 +1,34 @@
-use actix_web::{Responder, post};
 use tokio::process::Command;
 
-use crate::common::{
-    command::execute_command_simple,
-    env::systemd,
-    response::{ResponseError, ResponseResult, raw_response},
+use crate::{
+    common::{
+        command::execute_command_simple,
+        env::systemd,
+        response::{ResponseError, ResponseBody, ResponseResult},
+    },
 };
 
-#[post("/off")]
-async fn off_endpoint() -> ResponseResult<impl Responder> {
-    let mut command = Command::new(format!("{}systemctl", systemd()));
-    command.arg("poweroff");
-    execute_command_simple(command, None::<Vec<u8>>)
-        .await
-        .map(|_output| raw_response(()))
-        .map_err(|e| ResponseError::new(format!("Could not shutdown: {e}")))
+use super::Path as ModulePath;
+
+#[xnode_manager_macros::post("off")]
+pub async fn off(path: ModulePath) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    run("poweroff").await
 }
 
-#[post("/reboot")]
-async fn reboot_endpoint() -> ResponseResult<impl Responder> {
+#[xnode_manager_macros::post("reboot")]
+pub async fn reboot(path: ModulePath) -> ResponseResult<ResponseBody> {
+    let _ = path;
+    run("reboot").await
+}
+
+async fn run(action: &str) -> ResponseResult<ResponseBody> {
     let mut command = Command::new(format!("{}systemctl", systemd()));
-    command.arg("reboot");
+    command.arg(action);
+
     execute_command_simple(command, None::<Vec<u8>>)
         .await
-        .map(|_output| raw_response(()))
-        .map_err(|e| ResponseError::new(format!("Could not reboot: {e}")))
+        .map_err(|e| ResponseError::new(format!("Could not change power state: {e}")))?;
+
+    Ok(ResponseBody::empty())
 }
