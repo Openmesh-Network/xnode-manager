@@ -53,7 +53,6 @@ pub mod item {
         // Container lifecycle endpoints run on host.
         scope
             .target(Target::Host)
-            .env(EnvKey::XnodeManager)
             .env(EnvKey::Datadir)
             .env(EnvKey::Btrfs)
             .env(EnvKey::Systemd)
@@ -66,7 +65,6 @@ pub mod item {
         // Remaining endpoints execute inside the container.
         scope
             .container_target("container")
-            .env(EnvKey::XnodeManager)
             .scope("backup", super::backup::register)
             .scope("config", super::config::register)
             .scope("file", super::file::register)

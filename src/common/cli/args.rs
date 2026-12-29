@@ -28,6 +28,15 @@ pub struct ScheduleArgs {
         allow_hyphen_values = true
     )]
     pub after_timestamp: Option<String>,
+
+    /// Custom unit id for a POST command. Must contain only [A-Za-z0-9_-].
+    #[arg(
+        long = "unit-id",
+        value_name = "ID",
+        global = true,
+        allow_hyphen_values = true
+    )]
+    pub unit_id: Option<String>,
 }
 
 impl ScheduleArgs {
@@ -35,5 +44,6 @@ impl ScheduleArgs {
         self.after_unit.is_empty()
             && self.after_unit_success.is_empty()
             && self.after_timestamp.is_none()
+            && self.unit_id.is_none()
     }
 }

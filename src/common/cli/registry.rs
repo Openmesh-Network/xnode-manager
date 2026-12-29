@@ -838,6 +838,9 @@ where
     }
 
     let query = E::Query::from_http(&req)?;
+    let unit_id = url::form_urlencoded::parse(req.query_string().as_bytes())
+        .find(|(key, _)| key == "unit_id")
+        .map(|(_, value)| value.into_owned());
     let body = E::Body::read_http(&req, payload).await?;
 
     let mut argv: Vec<OsString> = Vec::new();
@@ -853,11 +856,17 @@ where
 
     match E::KIND {
         Kind::Get => {
+            if unit_id.is_some() {
+                return Err(ResponseError::new(
+                    "Scheduling options are only available on POST commands.",
+                ));
+            }
             let response = get(argv).await?;
             Ok(raw_body_response(response).respond_to(&req))
         }
         Kind::Post => {
-            let schedule = body.schedule();
+            let mut schedule = body.schedule();
+            schedule.unit_id = unit_id;
             let id = post(body.into_body()?, argv, schedule).await?;
             Ok(HttpResponse::Ok().json(ResponseCommand { id }))
         }
@@ -886,6 +895,7 @@ pub fn resolve_route(matches: &ArgMatches) -> ResponseResult<Option<Route>> {
                 after_unit: Vec::new(),
                 after_unit_success: Vec::new(),
                 after_timestamp: None,
+                unit_id: None,
             };
             return Ok(Some(Route { plan, future }));
         }
