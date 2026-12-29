@@ -1,6 +1,5 @@
 use std::str::FromStr;
 
-
 use crate::{
     cli::registry::NoQuery,
     common::{
@@ -156,16 +155,17 @@ impl FromStr for Usage {
 }
 
 async fn list_cpu_ids() -> ResponseResult<Vec<String>> {
-    Ok(read_folder("/sys/devices/system/cpu", &ReadFolderOptions::default())
-        .await?
-        .into_iter()
-        .map(|item| item.name)
-        .filter(|name| {
-            name.strip_prefix("cpu")
-                .map(|rest| rest.chars().all(|c| c.is_ascii_digit()))
-                .unwrap_or(false)
-        })
-        .map(|name| name.replace("cpu", ""))
-        .collect())
+    Ok(
+        read_folder("/sys/devices/system/cpu", &ReadFolderOptions::default())
+            .await?
+            .into_iter()
+            .map(|item| item.name)
+            .filter(|name| {
+                name.strip_prefix("cpu")
+                    .map(|rest| rest.chars().all(|c| c.is_ascii_digit()))
+                    .unwrap_or(false)
+            })
+            .map(|name| name.replace("cpu", ""))
+            .collect(),
+    )
 }
-

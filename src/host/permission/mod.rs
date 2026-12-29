@@ -13,4 +13,3 @@ pub fn register(scope: &mut Scope<Path>) {
         .scope("container", container::register)
         .scope("virtual-machine", virtual_machine::register);
 }
-

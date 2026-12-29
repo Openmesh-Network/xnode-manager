@@ -39,7 +39,10 @@ async fn emit_result(plan: &Plan, result: ResponseResult<ResponseBody>) -> i32 {
                 let mut envelope = serde_json::Map::new();
                 envelope.insert("ok".into(), serde_json::Value::Bool(true));
                 if let Some(content_type) = content_type {
-                    envelope.insert("content_type".into(), serde_json::Value::String(content_type));
+                    envelope.insert(
+                        "content_type".into(),
+                        serde_json::Value::String(content_type),
+                    );
                 }
                 if let Some(content_length) = content_length {
                     envelope.insert("content_length".into(), serde_json::json!(content_length));

@@ -19,4 +19,3 @@ pub fn register(scope: &mut Scope<Path>) {
         .endpoint(handlers::create_folder)
         .endpoint(handlers::write_file);
 }
-

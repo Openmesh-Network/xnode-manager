@@ -8,7 +8,7 @@ mod common;
 mod container;
 mod host;
 
-pub use common::cli as cli;
+pub use common::cli;
 
 pub struct Registry;
 
@@ -43,4 +43,3 @@ async fn main() -> std::io::Result<()> {
     .run()
     .await
 }
-

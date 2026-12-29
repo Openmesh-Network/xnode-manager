@@ -16,4 +16,3 @@ pub fn register(scope: &mut Scope<Path>) {
         .scope("memory", memory::register)
         .scope("network", network::register);
 }
-

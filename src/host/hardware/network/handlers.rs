@@ -121,7 +121,9 @@ pub async fn read_info(network: impl AsRef<str>) -> ResponseResult<Info> {
 pub async fn read_usage(network: impl AsRef<str>) -> ResponseResult<Usage> {
     let network = network.as_ref();
 
-    let path = FsPath::new("/sys/class/net").join(network).join("statistics");
+    let path = FsPath::new("/sys/class/net")
+        .join(network)
+        .join("statistics");
 
     let rx = read_file(path.join("rx_bytes"))
         .await

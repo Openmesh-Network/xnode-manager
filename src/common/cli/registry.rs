@@ -13,19 +13,16 @@ use futures::StreamExt;
 use serde::{
     Serialize,
     de::{
-        self, DeserializeOwned, DeserializeSeed, Deserializer as SerdeDeserializer, IntoDeserializer,
-        MapAccess, SeqAccess, Visitor,
-        value::Error as DeError,
+        self, DeserializeOwned, DeserializeSeed, Deserializer as SerdeDeserializer,
+        IntoDeserializer, MapAccess, SeqAccess, Visitor, value::Error as DeError,
     },
 };
 use tokio::io::AsyncReadExt;
 use tokio_util::io::StreamReader;
 
 use super::{
-    EnvKey, Kind, Plan, Target,
-    args::ScheduleArgs as ArgsSchedule,
-    body::Body,
-    get, post, schedule_from_after,
+    EnvKey, Kind, Plan, Target, args::ScheduleArgs as ArgsSchedule, body::Body, get, post,
+    schedule_from_after,
 };
 use crate::common::{
     command::{CommandAfter, ResponseCommand},
@@ -48,9 +45,9 @@ impl PathArgs for () {
 }
 
 pub fn required_path(args: &PathMap, name: &'static str) -> ResponseResult<String> {
-    args.get(name).cloned().ok_or_else(|| {
-        ResponseError::new(format!("Missing path argument {name}."))
-    })
+    args.get(name)
+        .cloned()
+        .ok_or_else(|| ResponseError::new(format!("Missing path argument {name}.")))
 }
 
 #[derive(Clone, Debug, Default, clap::Args, serde::Deserialize, serde::Serialize)]
@@ -617,7 +614,12 @@ fn registry() -> &'static RegistryData {
             command = command.arg(arg.clone());
         }
         command = command
-            .arg(Arg::new("help").long("help").global(true).action(clap::ArgAction::Help))
+            .arg(
+                Arg::new("help")
+                    .long("help")
+                    .global(true)
+                    .action(clap::ArgAction::Help),
+            )
             .arg(
                 Arg::new("runner")
                     .long("runner")
@@ -679,9 +681,9 @@ impl<'a, Path: PathArgs> Scope<'a, Path> {
     /// given path parameter.
     pub fn container_target(&mut self, name: &'static str) -> &mut Self {
         assert!(
-            self.segments
-                .iter()
-                .any(|segment| matches!(segment, Segment::ParamPattern(param, _) if *param == name)),
+            self.segments.iter().any(
+                |segment| matches!(segment, Segment::ParamPattern(param, _) if *param == name)
+            ),
             "container target {name} is not a path parameter of this scope"
         );
         self.target = TargetSpec::FromPath(name);
@@ -955,7 +957,8 @@ mod tests {
 
     #[test]
     fn form_query_supports_repeated_keys_and_coercion() {
-        let query = "send=-foo&send=bar&common=baz&receive=-dest&compression=zstd&compression_level=3";
+        let query =
+            "send=-foo&send=bar&common=baz&receive=-dest&compression=zstd&compression_level=3";
         let parsed: SendQuery = SendQuery::deserialize(FormMap::parse(query)).unwrap();
         assert_eq!(parsed.send, vec!["-foo", "bar"]);
         assert_eq!(parsed.common, vec!["baz"]);

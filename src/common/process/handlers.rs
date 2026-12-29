@@ -464,21 +464,15 @@ pub async fn list_response(
     crate::common::response::json_body(&list(None::<String>, options).await?)
 }
 
-pub async fn info_response(
-    unit: &str,
-) -> ResponseResult<crate::common::response::ResponseBody> {
+pub async fn info_response(unit: &str) -> ResponseResult<crate::common::response::ResponseBody> {
     crate::common::response::json_body(&info(None::<String>, unit).await?)
 }
 
-pub async fn status_response(
-    unit: &str,
-) -> ResponseResult<crate::common::response::ResponseBody> {
+pub async fn status_response(unit: &str) -> ResponseResult<crate::common::response::ResponseBody> {
     crate::common::response::json_body(&status(None::<String>, unit).await?)
 }
 
-pub async fn usage_response(
-    unit: &str,
-) -> ResponseResult<crate::common::response::ResponseBody> {
+pub async fn usage_response(unit: &str) -> ResponseResult<crate::common::response::ResponseBody> {
     crate::common::response::json_body(&usage(None::<String>, unit).await?)
 }
 

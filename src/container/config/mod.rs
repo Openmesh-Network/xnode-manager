@@ -1,6 +1,4 @@
-use crate::{
-    cli::{EnvKey, registry::Scope},
-};
+use crate::cli::{EnvKey, registry::Scope};
 
 pub mod handlers;
 pub mod secret;
@@ -20,4 +18,3 @@ pub fn register(scope: &mut Scope<Path>) {
         .endpoint(handlers::apply)
         .scope("secret", secret::register);
 }
-

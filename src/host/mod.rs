@@ -21,4 +21,3 @@ pub fn register(scope: &mut Scope<Path>) {
         .scope("permission", permission::register)
         .scope("process", process::register);
 }
-

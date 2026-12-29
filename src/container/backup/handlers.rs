@@ -2,16 +2,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::process::Command;
 
-use crate::{
-    common::{
-        btrfs::subvolume,
-        command::execute_command_simple,
-        env::find,
-        file::{ReadFolderOptions, create_folder, r#move, read_folder, shift},
-        path::get_scoped_path,
-        process::{SystemCtlCommand, execute},
-        response::{ResponseBody, ResponseError, ResponseResult, json_bytes},
-    },
+use crate::common::{
+    btrfs::subvolume,
+    command::execute_command_simple,
+    env::find,
+    file::{ReadFolderOptions, create_folder, r#move, read_folder, shift},
+    path::get_scoped_path,
+    process::{SystemCtlCommand, execute},
+    response::{ResponseBody, ResponseError, ResponseResult, json_bytes},
 };
 
 use super::super::handlers::ensure_initialized;
@@ -41,7 +39,7 @@ pub async fn remove(path: ItemPath) -> ResponseResult<ResponseBody> {
     Ok(ResponseBody::empty())
 }
 
- async fn list_bytes(name: &str) -> ResponseResult<Vec<u8>> {
+async fn list_bytes(name: &str) -> ResponseResult<Vec<u8>> {
     ensure_initialized(name).await?;
     let scope = ["container", name];
     let path = get_scoped_path(&scope, &["backup"]);

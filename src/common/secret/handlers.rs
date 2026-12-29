@@ -12,10 +12,7 @@ use crate::common::{
 
 use super::{Secret, SecretOptions};
 
-pub async fn list(
-    dir: impl AsRef<Path>,
-    options: SecretOptions,
-) -> ResponseResult<Vec<Secret>> {
+pub async fn list(dir: impl AsRef<Path>, options: SecretOptions) -> ResponseResult<Vec<Secret>> {
     let dir = dir.as_ref();
 
     let secrets = read_folder(dir, &ReadFolderOptions::default())
@@ -99,10 +96,10 @@ pub async fn list_response(
 pub async fn get_response(
     path: impl AsRef<Path>,
 ) -> ResponseResult<crate::common::response::ResponseBody> {
-    Ok(crate::common::response::ResponseBody::bytes(
-        get(path).await?,
+    Ok(
+        crate::common::response::ResponseBody::bytes(get(path).await?)
+            .with_content_type("application/octet-stream"),
     )
-    .with_content_type("application/octet-stream"))
 }
 
 pub async fn set_response(

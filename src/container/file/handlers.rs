@@ -39,7 +39,10 @@ pub async fn read_link(path: ModulePath, query: PathQuery) -> ResponseResult<Res
 }
 
 #[xnode_manager_macros::post("move")]
-pub async fn r#move(path: ModulePath, query: SourceDestinationQuery) -> ResponseResult<ResponseBody> {
+pub async fn r#move(
+    path: ModulePath,
+    query: SourceDestinationQuery,
+) -> ResponseResult<ResponseBody> {
     let _ = path;
     file_handlers::move_response(&query).await
 }
@@ -51,7 +54,10 @@ pub async fn copy(path: ModulePath, query: SourceDestinationQuery) -> ResponseRe
 }
 
 #[xnode_manager_macros::post("write_link")]
-pub async fn write_link(path: ModulePath, query: SourceDestinationQuery) -> ResponseResult<ResponseBody> {
+pub async fn write_link(
+    path: ModulePath,
+    query: SourceDestinationQuery,
+) -> ResponseResult<ResponseBody> {
     let _ = path;
     file_handlers::write_link_response(&query).await
 }
@@ -69,7 +75,11 @@ pub async fn create_folder(path: ModulePath, query: PathQuery) -> ResponseResult
 }
 
 #[xnode_manager_macros::post("write_file")]
-pub async fn write_file(path: ModulePath, query: PathQuery, body: StreamBody) -> ResponseResult<ResponseBody> {
+pub async fn write_file(
+    path: ModulePath,
+    query: PathQuery,
+    body: StreamBody,
+) -> ResponseResult<ResponseBody> {
     let _ = path;
     file_handlers::write_file_response(&query.path, body).await
 }

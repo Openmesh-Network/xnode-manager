@@ -1,4 +1,3 @@
-
 use crate::{
     cli::registry::{JsonBody, OptionsBody, StreamBody},
     common::{

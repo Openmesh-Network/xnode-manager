@@ -1,6 +1,4 @@
-use crate::{
-    cli::{EnvKey, registry::Scope},
-};
+use crate::cli::{EnvKey, registry::Scope};
 
 pub mod handlers;
 pub mod models;
@@ -22,4 +20,3 @@ pub mod flake {
         scope.endpoint(super::handlers::flake_metadata_handler);
     }
 }
-

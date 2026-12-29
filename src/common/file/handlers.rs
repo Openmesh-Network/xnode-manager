@@ -15,7 +15,9 @@ use crate::common::{
     btrfs::filesystem::du,
     command::execute_command_simple,
     env::systemd,
-    response::{ResponseBody, ResponseError, ResponseResult, TypedResponseError, json_body, json_bytes},
+    response::{
+        ResponseBody, ResponseError, ResponseResult, TypedResponseError, json_body, json_bytes,
+    },
     string::escaped_utf8_from_bytes,
 };
 
@@ -427,10 +429,10 @@ pub async fn read_folder_response(query: &ReadFolderQuery) -> ResponseResult<Res
 }
 
 pub async fn read_link_response(path: &str) -> ResponseResult<ResponseBody> {
-    Ok(ResponseBody::bytes(json_bytes(
-        &read_link(path).await?.into_os_string(),
-    )?)
-    .with_content_type("application/json"))
+    Ok(
+        ResponseBody::bytes(json_bytes(&read_link(path).await?.into_os_string())?)
+            .with_content_type("application/json"),
+    )
 }
 
 pub async fn move_response(data: &SourceDestinationQuery) -> ResponseResult<ResponseBody> {

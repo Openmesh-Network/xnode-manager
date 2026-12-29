@@ -1,6 +1,5 @@
 use std::pin::Pin;
 
-
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::{
@@ -30,14 +29,10 @@ pub async fn receive_endpoint(
 }
 
 #[xnode_manager_macros::post("send")]
-pub async fn send_endpoint(
-    path: ModulePath,
-    query: SendQuery,
-) -> ResponseResult<ResponseBody> {
+pub async fn send_endpoint(path: ModulePath, query: SendQuery) -> ResponseResult<ResponseBody> {
     send(&path.container, &query).await?;
     Ok(ResponseBody::empty())
 }
-
 
 async fn receive(name: &str, args: &ReceiveQuery, body: Body) -> ResponseResult<()> {
     ensure_initialized(name).await?;
@@ -48,11 +43,9 @@ async fn receive(name: &str, args: &ReceiveQuery, body: Body) -> ResponseResult<
 
     let reader = body.into_reader()?;
     let received: Pin<Box<dyn AsyncRead + Unpin>> = match args.compression {
-        Some(Compression::Zstd) => {
-            Box::pin(async_compression::tokio::bufread::ZstdDecoder::new(
-                tokio::io::BufReader::new(reader),
-            ))
-        }
+        Some(Compression::Zstd) => Box::pin(async_compression::tokio::bufread::ZstdDecoder::new(
+            tokio::io::BufReader::new(reader),
+        )),
         None => Box::pin(reader),
     };
 

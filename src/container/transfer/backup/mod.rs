@@ -13,4 +13,3 @@ pub fn register(scope: &mut Scope<Path>) {
         .endpoint(handlers::receive_endpoint)
         .endpoint(handlers::send_endpoint);
 }
-

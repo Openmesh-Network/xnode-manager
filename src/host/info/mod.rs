@@ -20,4 +20,3 @@ pub mod flake {
         scope.endpoint(super::handlers::flake_metadata_handler);
     }
 }
-

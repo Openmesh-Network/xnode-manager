@@ -29,7 +29,8 @@ pub mod item {
     }
 
     pub fn register(scope: &mut Scope<Path>) {
-        scope.endpoint(super::handlers::info).endpoint(super::handlers::usage);
+        scope
+            .endpoint(super::handlers::info)
+            .endpoint(super::handlers::usage);
     }
 }
-

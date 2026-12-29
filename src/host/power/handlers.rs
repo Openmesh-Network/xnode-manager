@@ -1,11 +1,9 @@
 use tokio::process::Command;
 
-use crate::{
-    common::{
-        command::execute_command_simple,
-        env::systemd,
-        response::{ResponseError, ResponseBody, ResponseResult},
-    },
+use crate::common::{
+    command::execute_command_simple,
+    env::systemd,
+    response::{ResponseBody, ResponseError, ResponseResult},
 };
 
 use super::Path as ModulePath;

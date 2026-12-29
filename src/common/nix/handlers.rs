@@ -25,9 +25,7 @@ pub async fn flake_metadata(flake: &str) -> ResponseResult<FlakeMetadata> {
 
     let output = execute_command_simple(command, None::<Vec<u8>>)
         .await
-        .map_err(|e| {
-            ResponseError::new(format!("Could not get flake metadata of {flake}: {e}"))
-        })?;
+        .map_err(|e| ResponseError::new(format!("Could not get flake metadata of {flake}: {e}")))?;
     let output_str = String::from_utf8(output).map_err(|e| {
         ResponseError::new(format!("Flake metadata could not be decoded as UTF8: {e}."))
     })?;
@@ -138,7 +136,9 @@ pub async fn copy(source: impl AsRef<Path>, destination: impl AsRef<Path>) -> Re
         })
 }
 
-pub async fn metadata_response(flake: &str) -> ResponseResult<crate::common::response::ResponseBody> {
+pub async fn metadata_response(
+    flake: &str,
+) -> ResponseResult<crate::common::response::ResponseBody> {
     crate::common::response::json_body(&flake_metadata(flake).await?)
 }
 
@@ -157,10 +157,8 @@ pub async fn eval_response(
         statement.to_string()
     };
 
-    Ok(ResponseBody::bytes(
-        eval(&statement).await?.into_bytes(),
-    )
-    .with_content_type("application/json"))
+    Ok(ResponseBody::bytes(eval(&statement).await?.into_bytes())
+        .with_content_type("application/json"))
 }
 
 pub async fn get_response(config_dir: &Path) -> ResponseResult<ResponseBody> {

@@ -32,7 +32,9 @@ impl FromStr for ApplyWhen {
         match value {
             "now" => Ok(ApplyWhen::Now),
             "next-boot" => Ok(ApplyWhen::NextBoot),
-            other => Err(format!("Invalid apply time {other}; expected now or next-boot")),
+            other => Err(format!(
+                "Invalid apply time {other}; expected now or next-boot"
+            )),
         }
     }
 }

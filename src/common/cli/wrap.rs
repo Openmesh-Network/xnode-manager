@@ -67,9 +67,7 @@ impl AsyncRead for ChildPayload {
                     }
                     Poll::Ready(Ok(false)) => {
                         self.done = true;
-                        Poll::Ready(Err(io::Error::other(
-                            "Command exited unsuccessfully",
-                        )))
+                        Poll::Ready(Err(io::Error::other("Command exited unsuccessfully")))
                     }
                     Poll::Ready(Err(e)) => {
                         self.done = true;
@@ -255,10 +253,7 @@ async fn get_payload(plan: &Plan, argv: &[OsString]) -> ResponseResult<ResponseB
         if let Some(content_type) = value.get("content_type").and_then(|v| v.as_str()) {
             body = body.with_content_type(content_type);
         }
-        if let Some(content_length) = value
-            .get("content_length")
-            .and_then(|v| v.as_u64())
-        {
+        if let Some(content_length) = value.get("content_length").and_then(|v| v.as_u64()) {
             body = body.with_content_length(content_length);
         }
         return Ok(body);
@@ -360,8 +355,8 @@ async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult
             ))
         })?;
         use std::os::unix::fs::PermissionsExt;
-        let _ = tokio::fs::set_permissions(&stdin_dir, std::fs::Permissions::from_mode(0o700))
-            .await;
+        let _ =
+            tokio::fs::set_permissions(&stdin_dir, std::fs::Permissions::from_mode(0o700)).await;
 
         let path = stdin_dir.join(&id);
         let mut file = OpenOptions::new()
@@ -552,15 +547,34 @@ mod tests {
     fn generated_unit_id_is_uuid_hex() {
         let id = unit_id(&plan_with_id(None)).unwrap();
         assert_eq!(id.len(), 32);
-        assert!(id.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert!(
+            id.bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        );
     }
 
     #[test]
     fn custom_unit_id_rejects_dots_slashes_and_oversized_values() {
-        assert_eq!(unit_id(&plan_with_id(Some("my_job-1"))).unwrap(), "my_job-1");
-        assert_eq!(unit_id(&plan_with_id(Some(&"a".repeat(64)))).unwrap().len(), 64);
-        for invalid in ["", "foo.service", "foo.bar", "foo/bar", "../x", &"a".repeat(65)] {
-            assert!(unit_id(&plan_with_id(Some(invalid))).is_err(), "{invalid:?}");
+        assert_eq!(
+            unit_id(&plan_with_id(Some("my_job-1"))).unwrap(),
+            "my_job-1"
+        );
+        assert_eq!(
+            unit_id(&plan_with_id(Some(&"a".repeat(64)))).unwrap().len(),
+            64
+        );
+        for invalid in [
+            "",
+            "foo.service",
+            "foo.bar",
+            "foo/bar",
+            "../x",
+            &"a".repeat(65),
+        ] {
+            assert!(
+                unit_id(&plan_with_id(Some(invalid))).is_err(),
+                "{invalid:?}"
+            );
         }
     }
 

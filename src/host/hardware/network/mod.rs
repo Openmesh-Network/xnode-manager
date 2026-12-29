@@ -1,5 +1,5 @@
-use crate::cli::registry::{PathArgs, PathMap, Scope, required_path};
 use crate::cli::EnvKey;
+use crate::cli::registry::{PathArgs, PathMap, Scope, required_path};
 use crate::common::response::ResponseResult;
 
 pub mod handlers;
@@ -31,7 +31,8 @@ pub mod item {
     }
 
     pub fn register(scope: &mut Scope<Path>) {
-        scope.endpoint(super::handlers::info).endpoint(super::handlers::usage);
+        scope
+            .endpoint(super::handlers::info)
+            .endpoint(super::handlers::usage);
     }
 }
-

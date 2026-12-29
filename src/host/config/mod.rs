@@ -18,4 +18,3 @@ pub fn register(scope: &mut Scope<Path>) {
         .endpoint(handlers::apply)
         .scope("secret", secret::register);
 }
-

@@ -1,8 +1,6 @@
-use crate::{
-    common::{
-        nix::{EvalQuery, FlakeQuery},
-        response::{ResponseBody, ResponseResult},
-    },
+use crate::common::{
+    nix::{EvalQuery, FlakeQuery},
+    response::{ResponseBody, ResponseResult},
 };
 
 use super::super::handlers::config_dir;

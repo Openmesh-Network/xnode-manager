@@ -1,8 +1,6 @@
-use crate::{
-    common::{
-        process::{LogQuery, ProcessOptions, SystemCtlCommand, handlers as process_handlers},
-        response::{ResponseBody, ResponseResult},
-    },
+use crate::common::{
+    process::{LogQuery, ProcessOptions, SystemCtlCommand, handlers as process_handlers},
+    response::{ResponseBody, ResponseResult},
 };
 
 use super::{Path as ModulePath, item::Path as ItemPath};
