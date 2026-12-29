@@ -47,10 +47,6 @@ pub fn coreutils() -> String {
     env_var("COREUTILS").unwrap_or("".to_string())
 }
 
-pub fn xnode_manager() -> String {
-    env_var("XNODE_MANAGER").unwrap_or("".to_string())
-}
-
 #[derive(Serialize, Deserialize)]
 pub struct BuildBase {
     pub container: String,

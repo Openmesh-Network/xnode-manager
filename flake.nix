@@ -76,6 +76,7 @@
             cfg,
             pkgs,
             lib,
+            utils,
             ...
           }:
           {
@@ -339,17 +340,25 @@
               does = { value, service, ... }: service { environment.COREUTILS = "${value}/bin/"; };
             };
 
-            xnodeManager = {
+            runFromShared = {
               option = {
-                type = lib.types.str;
-                default = "/run/xnode-shared/xnode-manager-pkg";
-                example = "${cfg.package}";
+                type = lib.types.bool;
+                default = true;
+                example = false;
                 description = ''
-                  xnode-manager equivalent executable.
+                  Run the service from /run/xnode-shared/xnode-manager-pkg, which
+                  is also visible in containers, so the wrapper can invoke the
+                  same executable without relying on XNODE_MANAGER.
                 '';
               };
               does =
-                { value, service, ... }: service { environment.XNODE_MANAGER = "${value}/bin/"; };
+                { value, service, ... }:
+                lib.mkIf value (service {
+                  serviceConfig.ExecStart = lib.mkForce
+                    ("/run/xnode-shared/xnode-manager-pkg/bin/xnode-manager"
+                      + lib.optionalString (cfg.args != [ ]) " ${utils.escapeSystemdExecArgs cfg.args}");
+                  unitConfig.RequiresMountsFor = [ "/run/xnode-shared/xnode-manager-pkg" ];
+                });
             };
 
             buildBase = {

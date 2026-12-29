@@ -1,18 +1,19 @@
 use std::{
     ffi::OsString,
+    io::ErrorKind,
     path::PathBuf,
     pin::Pin,
     process::Stdio,
-    sync::atomic::{AtomicU64, Ordering},
     task::{Context, Poll},
-    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use actix_web::http::StatusCode;
 use tokio::{
     fs::OpenOptions,
     io::{self, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader, ReadBuf},
     process::{ChildStdout, Command as TokioCommand},
 };
+use uuid::Uuid;
 
 use crate::{
     cli::{
@@ -23,7 +24,7 @@ use crate::{
     },
     common::{
         command::{ResponseCommand, add_env, gate_commands},
-        env::{coreutils, systemd, xnode_manager},
+        env::{coreutils, systemd},
         response::{ResponseBody, ResponseError, ResponseResult},
     },
     container,
@@ -80,8 +81,14 @@ impl AsyncRead for ChildPayload {
     }
 }
 
+fn runner_binary() -> OsString {
+    std::env::current_exe()
+        .map(OsString::from)
+        .unwrap_or_else(|_| OsString::from("/run/xnode-shared/xnode-manager-pkg/bin/xnode-manager"))
+}
+
 fn plan_from_argv(argv: &[OsString]) -> ResponseResult<Plan> {
-    let mut cli = vec![OsString::from(format!("{}xnode-manager", xnode_manager()))];
+    let mut cli = vec![runner_binary()];
     cli.extend_from_slice(argv);
     let matches = registry::parse(&cli).map_err(|e| ResponseError::new(e.to_string()))?;
     match registry::resolve_route(&matches)? {
@@ -133,14 +140,31 @@ pub async fn post(
 }
 
 fn unique_id() -> String {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or(Duration::ZERO)
-        .as_nanos();
-    let pid = std::process::id();
-    let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("{nanos:x}{pid:x}{counter:x}")
+    Uuid::new_v4().simple().to_string()
+}
+
+fn unit_id(plan: &Plan) -> ResponseResult<String> {
+    match &plan.unit_id {
+        Some(value) => {
+            if value.is_empty()
+                || value.len() > 64
+                || !value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            {
+                return Err(ResponseError::new(format!(
+                    "Invalid unit id {value:?}: expected 1-64 characters of [A-Za-z0-9_-]."
+                ))
+                .set_status(StatusCode::BAD_REQUEST));
+            }
+            Ok(value.clone())
+        }
+        None => Ok(unique_id()),
+    }
+}
+
+fn unit_conflict(unit: &str) -> ResponseError {
+    ResponseError::new(format!("Unit {unit} already exists.")).set_status(StatusCode::CONFLICT)
 }
 
 async fn get_payload(plan: &Plan, argv: &[OsString]) -> ResponseResult<ResponseBody> {
@@ -161,14 +185,7 @@ async fn get_payload(plan: &Plan, argv: &[OsString]) -> ResponseResult<ResponseB
         plan.envs.iter().map(|env| (env.key(), env.value())),
     );
     command.arg("--");
-    match &plan.target {
-        Target::Host => {
-            command.arg(format!("{}xnode-manager", xnode_manager()));
-        }
-        Target::Container(_) => {
-            command.arg(format!("{}xnode-manager", xnode_manager()));
-        }
-    }
+    command.arg(runner_binary());
     command.arg("--runner").args(argv);
     command
         .stdin(Stdio::null())
@@ -303,8 +320,8 @@ async fn wrap_get(plan: Plan, argv: Vec<OsString>) -> i32 {
 }
 
 async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult<String> {
-    let id = format!("xnode-{}", unique_id());
-    let unit = format!("{id}.service");
+    let id = unit_id(plan)?;
+    let unit = format!("xm-{id}.service");
 
     let mut command = TokioCommand::new(format!("{}systemd-run", systemd()));
     command.arg("--quiet");
@@ -354,6 +371,9 @@ async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult
             .open(&path)
             .await
             .map_err(|e| {
+                if e.kind() == ErrorKind::AlreadyExists {
+                    return unit_conflict(&unit);
+                }
                 ResponseError::new(format!(
                     "Could not create stdin spool {path}: {e}",
                     path = path.display()
@@ -425,7 +445,7 @@ async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult
             );
             command
                 .arg("--")
-                .arg(format!("{}xnode-manager", xnode_manager()))
+                .arg(runner_binary())
                 .arg("--runner")
                 .args(runner_argv);
         }
@@ -446,7 +466,7 @@ async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult
             );
             command
                 .arg("--")
-                .arg(format!("{}xnode-manager", xnode_manager()))
+                .arg(runner_binary())
                 .arg("--runner")
                 .args(runner_argv);
         }
@@ -466,9 +486,17 @@ async fn post_unit(plan: &Plan, argv: &[OsString], body: Body) -> ResponseResult
         if let Some(spool) = &stdin_path {
             let _ = tokio::fs::remove_file(spool).await;
         }
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = stderr.trim();
+        if stderr.contains(&unit)
+            && (stderr.contains("already loaded")
+                || stderr.contains("already exists")
+                || stderr.contains("UnitExists"))
+        {
+            return Err(unit_conflict(&unit));
+        }
         return Err(ResponseError::new(format!(
-            "Could not start {unit}: {stderr}",
-            stderr = String::from_utf8_lossy(&output.stderr).trim()
+            "Could not start {unit}: {stderr}"
         )));
     }
 
@@ -507,4 +535,50 @@ pub fn print_error(error: &ResponseError) -> i32 {
     }
 
     1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::plan::post_plan;
+
+    fn plan_with_id(unit_id: Option<&str>) -> Plan {
+        let mut schedule = ScheduleArgs::default();
+        schedule.unit_id = unit_id.map(str::to_string);
+        post_plan(Target::Host, &[], false).with_schedule(&schedule)
+    }
+
+    #[test]
+    fn generated_unit_id_is_uuid_hex() {
+        let id = unit_id(&plan_with_id(None)).unwrap();
+        assert_eq!(id.len(), 32);
+        assert!(id.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+    }
+
+    #[test]
+    fn custom_unit_id_rejects_dots_slashes_and_oversized_values() {
+        assert_eq!(unit_id(&plan_with_id(Some("my_job-1"))).unwrap(), "my_job-1");
+        assert_eq!(unit_id(&plan_with_id(Some(&"a".repeat(64)))).unwrap().len(), 64);
+        for invalid in ["", "foo.service", "foo.bar", "foo/bar", "../x", &"a".repeat(65)] {
+            assert!(unit_id(&plan_with_id(Some(invalid))).is_err(), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn response_error_status_override_keeps_wire_format() {
+        use actix_web::ResponseError as _;
+
+        let error = ResponseError::new("Unit xm-foo.service already exists.")
+            .set_status(StatusCode::CONFLICT);
+        assert_eq!(error.status_code(), StatusCode::CONFLICT);
+        assert_eq!(error.error_response().status(), StatusCode::CONFLICT);
+        assert_eq!(
+            serde_json::to_string(&error).unwrap(),
+            r#"{"error":"Unit xm-foo.service already exists.","typed_error":null}"#
+        );
+        assert_eq!(
+            ResponseError::new("plain").status_code(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+    }
 }

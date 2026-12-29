@@ -1,4 +1,4 @@
-use crate::cli::{EnvKey, registry::Scope};
+use crate::cli::registry::Scope;
 
 pub mod config;
 pub mod file;
@@ -13,7 +13,6 @@ pub type Path = ();
 
 pub fn register(scope: &mut Scope<Path>) {
     scope
-        .env(EnvKey::XnodeManager)
         .scope("config", config::register)
         .scope("power", power::register)
         .scope("file", file::register)

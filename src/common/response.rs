@@ -3,7 +3,7 @@ use std::{fmt::Display, io::ErrorKind, path::Path, pin::Pin};
 use actix_web::{
     HttpResponse,
     body::{BodyStream, BoxBody, SizedStream},
-    http::header,
+    http::{StatusCode, header},
 };
 use futures::Stream;
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,8 @@ use tokio_util::io::ReaderStream;
 pub struct ResponseError {
     pub error: String,
     pub typed_error: Option<TypedResponseError>,
+    #[serde(skip)]
+    status: StatusCode,
 }
 
 impl ResponseError {
@@ -24,6 +26,7 @@ impl ResponseError {
         Self {
             error,
             typed_error: None,
+            status: StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 
@@ -34,7 +37,13 @@ impl ResponseError {
         Self {
             error,
             typed_error: Some(typed_error),
+            status: StatusCode::INTERNAL_SERVER_ERROR,
         }
+    }
+
+    pub fn set_status(mut self, status: StatusCode) -> Self {
+        self.status = status;
+        self
     }
 }
 
@@ -45,8 +54,12 @@ impl Display for ResponseError {
 }
 
 impl actix_web::ResponseError for ResponseError {
+    fn status_code(&self) -> StatusCode {
+        self.status
+    }
+
     fn error_response(&self) -> HttpResponse {
-        HttpResponse::InternalServerError().json(self)
+        HttpResponse::build(self.status_code()).json(self)
     }
 }
 
