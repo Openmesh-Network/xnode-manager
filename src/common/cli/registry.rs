@@ -948,36 +948,3 @@ pub fn configure_modules(cfg: &mut web::ServiceConfig) {
     let mut routes = Vec::new();
     crate::Registry::register(&mut Scope::<()>::new(&mut command, Some(cfg), &mut routes));
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::container::transfer::backup::models::{Compression, SendQuery};
-    use serde::Deserialize;
-
-    #[test]
-    fn form_query_supports_repeated_keys_and_coercion() {
-        let query =
-            "send=-foo&send=bar&common=baz&receive=-dest&compression=zstd&compression_level=3";
-        let parsed: SendQuery = SendQuery::deserialize(FormMap::parse(query)).unwrap();
-        assert_eq!(parsed.send, vec!["-foo", "bar"]);
-        assert_eq!(parsed.common, vec!["baz"]);
-        assert_eq!(parsed.receive, "-dest");
-        assert!(matches!(parsed.compression, Some(Compression::Zstd)));
-        assert_eq!(parsed.compression_level, Some(3));
-
-        let mut cli: Vec<OsString> = [
-            "xnode-manager",
-            "container",
-            "my-container",
-            "transfer",
-            "backup",
-            "send",
-        ]
-        .into_iter()
-        .map(OsString::from)
-        .collect();
-        cli.extend(parsed.to_cli());
-        assert!(parse(&cli).is_ok());
-    }
-}

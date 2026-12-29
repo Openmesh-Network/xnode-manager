@@ -1,10 +1,18 @@
 use std::{
+    fs::{File, OpenOptions},
     io::ErrorKind,
-    os::unix::ffi::OsStrExt,
+    os::{
+        fd::AsRawFd,
+        unix::{
+            ffi::OsStrExt,
+            fs::{OpenOptionsExt, PermissionsExt},
+        },
+    },
     path::{Path, PathBuf},
 };
 
 use futures::future::join_all;
+use libc::{FICLONE, ioctl};
 use tokio::{
     fs,
     io::{AsyncRead, AsyncReadExt},
@@ -213,6 +221,26 @@ pub async fn copy_file(
     if let Some(parent) = destination.parent() {
         create_folder(parent).await?;
     }
+
+    let source_owned = source.to_path_buf();
+    let destination_owned = destination.to_path_buf();
+    let reflinked =
+        tokio::task::spawn_blocking(move || try_reflink(&source_owned, &destination_owned)).await;
+
+    if matches!(reflinked, Ok(Ok(true))) {
+        Ok(())
+    } else {
+        copy_file_no_reflink(source, destination).await
+    }
+}
+
+async fn copy_file_no_reflink(
+    source: impl AsRef<Path>,
+    destination: impl AsRef<Path>,
+) -> ResponseResult<()> {
+    let source = source.as_ref();
+    let destination = destination.as_ref();
+
     fs::copy(source, destination)
         .await
         .map(|_copied_bytes| ())
@@ -223,6 +251,40 @@ pub async fn copy_file(
                 destination = destination.display()
             ))
         })
+}
+
+fn try_reflink(source: impl AsRef<Path>, destination: impl AsRef<Path>) -> std::io::Result<bool> {
+    let source = source.as_ref();
+    let destination = destination.as_ref();
+
+    let source_file = File::open(source)?;
+    let metadata = source_file.metadata()?;
+    if !metadata.is_file() {
+        return Ok(false);
+    }
+
+    let permissions = metadata.permissions();
+    let destination_file = OpenOptions::new()
+        .mode(permissions.mode())
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(destination)?;
+    if destination_file.metadata()?.is_file() {
+        destination_file.set_permissions(permissions)?;
+    }
+
+    let result = unsafe {
+        // SAFETY: both descriptors are valid open files, and FICLONE expects
+        // the source descriptor as its variadic argument.
+        ioctl(
+            destination_file.as_raw_fd(),
+            FICLONE,
+            source_file.as_raw_fd(),
+        )
+    };
+
+    Ok(result == 0)
 }
 
 pub async fn read_folder(
